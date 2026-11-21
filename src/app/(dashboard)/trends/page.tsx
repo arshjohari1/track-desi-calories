@@ -7,12 +7,13 @@ import {
 } from "~/components/dashboard/icons";
 import { fetchSubscription } from "~/lib/billing/subscription";
 import {
+  endOfDay,
   parseDateParam,
   recentDateParams,
   startOfDay,
   toDateParam,
 } from "~/lib/date";
-import { fetchMeals, type Meal } from "~/lib/meals";
+import { fetchMealBatches } from "~/lib/meals";
 import { createClient } from "~/lib/supabase/server";
 import { getUserTimeZone } from "~/lib/timezone";
 
@@ -81,9 +82,11 @@ export default async function TrendsPage() {
   }
 
   const timeZone = await getUserTimeZone();
-  const dayKeys = recentDateParams(timeZone, WINDOW_DAYS);
-  const since = parseDateParam(dayKeys[0], timeZone) ?? startOfDay(timeZone);
-  const meals = await fetchMeals(supabase, userId, { since, limit: 2000 });
+  const now = new Date();
+  const dayKeys = recentDateParams(timeZone, WINDOW_DAYS, now);
+  const since =
+    parseDateParam(dayKeys[0], timeZone) ?? startOfDay(timeZone, now);
+  const until = endOfDay(timeZone, now);
 
   // Aggregate per calendar day in the user's timezone.
   type Agg = {
@@ -96,25 +99,32 @@ export default async function TrendsPage() {
     count: number;
   };
   const byDay = new Map<string, Agg>();
-  for (const m of meals as Meal[]) {
-    const key = toDateParam(new Date(m.eatenAt), timeZone);
-    const a = byDay.get(key) ?? {
-      calories: 0,
-      protein: 0,
-      carbs: 0,
-      fat: 0,
-      fiber: 0,
-      sugar: 0,
-      count: 0,
-    };
-    a.calories += m.calories;
-    a.protein += m.protein;
-    a.carbs += m.carbs;
-    a.fat += m.fat;
-    a.fiber += m.fiber;
-    a.sugar += m.sugar;
-    a.count += 1;
-    byDay.set(key, a);
+  let totalMeals = 0;
+  for await (const meals of fetchMealBatches(supabase, userId, {
+    since,
+    until,
+  })) {
+    totalMeals += meals.length;
+    for (const m of meals) {
+      const key = toDateParam(new Date(m.eatenAt), timeZone);
+      const a = byDay.get(key) ?? {
+        calories: 0,
+        protein: 0,
+        carbs: 0,
+        fat: 0,
+        fiber: 0,
+        sugar: 0,
+        count: 0,
+      };
+      a.calories += m.calories;
+      a.protein += m.protein;
+      a.carbs += m.carbs;
+      a.fat += m.fat;
+      a.fiber += m.fiber;
+      a.sugar += m.sugar;
+      a.count += 1;
+      byDay.set(key, a);
+    }
   }
 
   // Ordered oldest → newest across the whole window, so gaps show as empty bars.
@@ -125,7 +135,6 @@ export default async function TrendsPage() {
 
   const loggedDays = [...byDay.values()];
   const daysLogged = loggedDays.length;
-  const totalMeals = meals.length;
   const maxCalories = Math.max(1, ...series.map((d) => d.calories));
 
   const avg = (pick: (a: Agg) => number) =>

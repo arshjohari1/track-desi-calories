@@ -8,13 +8,14 @@ import {
   UploadIcon,
 } from "~/components/dashboard/icons";
 import { MealRow } from "~/components/dashboard/meal-row";
-import { FREE_DAILY_SCANS } from "~/lib/billing/constants";
+import { FREE_DAILY_SCANS, FREE_HISTORY_DAYS } from "~/lib/billing/constants";
 import { countScansToday } from "~/lib/billing/scan-metering";
 import { fetchSubscription } from "~/lib/billing/subscription";
 import {
   endOfDay,
   formatDayLabel,
   parseDateParam,
+  recentHistoryStart,
   startOfDay,
 } from "~/lib/date";
 import { getCalorieStatus } from "~/lib/goal-status";
@@ -93,10 +94,6 @@ export default async function DashboardPage({
 }) {
   const { date, upgraded } = await searchParams;
   const timeZone = await getUserTimeZone();
-  const selectedDay = parseDateParam(date, timeZone) ?? startOfDay(timeZone);
-  const dayEnd = endOfDay(timeZone, selectedDay);
-  const isToday = selectedDay.getTime() === startOfDay(timeZone).getTime();
-  const dayLabel = formatDayLabel(selectedDay, timeZone);
 
   const supabase = await createClient();
   const {
@@ -105,6 +102,17 @@ export default async function DashboardPage({
 
   if (!user) redirect("/login");
   const userId = user.id;
+  const subscription = await fetchSubscription(supabase, userId);
+  const today = startOfDay(timeZone);
+  const selectedDay = parseDateParam(date, timeZone) ?? today;
+  const historyStart = subscription.isPremium
+    ? undefined
+    : recentHistoryStart(timeZone, FREE_HISTORY_DAYS);
+  if (historyStart && selectedDay < historyStart) redirect("/logs");
+
+  const dayEnd = endOfDay(timeZone, selectedDay);
+  const isToday = selectedDay.getTime() === today.getTime();
+  const dayLabel = formatDayLabel(selectedDay, timeZone);
   // Display name from Auth user_metadata; greet with just the first name.
   const fullName =
     typeof user?.user_metadata?.full_name === "string"
@@ -118,7 +126,6 @@ export default async function DashboardPage({
     recentMeals,
     topDishes,
     savedDishCount,
-    subscription,
     scansUsedToday,
   ] = await Promise.all([
     supabase
@@ -127,16 +134,18 @@ export default async function DashboardPage({
       .eq("id", userId)
       .maybeSingle(),
     fetchMeals(supabase, userId, { since: selectedDay, until: dayEnd }),
-    fetchMeals(supabase, userId, { limit: 5 }),
+    fetchMeals(supabase, userId, { limit: 5, since: historyStart }),
     // The rail is the point of the Kitchen: repeat logging happens here, not
     // on a page the user has to navigate to.
     fetchKitchenDishes(supabase, userId, { limit: 3 }),
     fetchKitchenDishCount(supabase, userId),
-    fetchSubscription(supabase, userId),
-    countScansToday(supabase, userId, timeZone),
+    subscription.isPremium ? null : countScansToday(supabase, userId, timeZone),
   ]);
 
-  const scansLeft = Math.max(0, FREE_DAILY_SCANS - scansUsedToday);
+  const scansLeft =
+    scansUsedToday === null
+      ? null
+      : Math.max(0, FREE_DAILY_SCANS - scansUsedToday);
 
   const target: number | null = profile?.daily_calorie_target ?? null;
   const consumed = Math.round(sumCalories(dayMeals));
@@ -209,9 +218,17 @@ export default async function DashboardPage({
       {!subscription.isPremium && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-4 py-2.5 shadow-sm">
           <p className="text-sm text-muted-foreground">
-            <span className="font-semibold text-foreground">{scansLeft}</span>{" "}
-            of {FREE_DAILY_SCANS} free AI scans left today
-            {scansLeft === 0 && " · resets at midnight"}
+            {scansLeft === null ? (
+              "Today's scan count is temporarily unavailable."
+            ) : (
+              <>
+                <span className="font-semibold text-foreground">
+                  {scansLeft}
+                </span>{" "}
+                of {FREE_DAILY_SCANS} free AI scans left today
+                {scansLeft === 0 && " · resets at midnight"}
+              </>
+            )}
           </p>
           <Link
             href="/pricing"

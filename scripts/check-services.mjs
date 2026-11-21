@@ -13,18 +13,20 @@ const admin = createClient(url, serviceKey, options);
 const anon = createClient(url, anonKey, options);
 const tables = {
   profiles:
-    "id,goal,sex,age,height_cm,weight_kg,activity_level,onboarding_completed,daily_calorie_target,is_premium",
+    "id,goal,sex,age,height_cm,weight_kg,activity_level,onboarding_completed,daily_calorie_target,is_premium,billing_revision,cancel_at_period_end",
   meals:
     "id,user_id,dish_name,image_url,calories,protein,carbs,fat,fiber,sugar,eaten_at,kitchen_dish_id",
   kitchen_dishes: "id,user_id",
-  scan_events: "id,user_id,type,created_at",
+  scan_events:
+    "id,user_id,type,created_at,image_digest,analysis_ready,estimate_attempts,estimate_started_at",
+  scan_quota_timezones: "user_id,time_zone",
 };
 
 for (const [table, columns] of Object.entries(tables)) {
   const { error } = await admin.from(table).select(columns).limit(0);
   assert.equal(error, null, `${table}: ${error?.message}`);
   console.log(`PASS ${table}: required columns are available`);
-  const result = await anon.from(table).select("id").limit(1);
+  const result = await anon.from(table).select(columns.split(",")[0]).limit(1);
   assert.ok(
     result.error || result.data?.length === 0,
     `${table}: anonymous rows are exposed`,

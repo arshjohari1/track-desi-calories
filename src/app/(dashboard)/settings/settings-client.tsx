@@ -19,6 +19,8 @@ export type BillingInfo = {
   plan: PlanId | null;
   status: string | null;
   currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  hasBillingAccount: boolean;
 };
 
 const tabs = [
@@ -152,7 +154,8 @@ function BillingTab({ billing }: { billing: BillingInfo }) {
         day: "numeric",
       })
     : null;
-  const canceling = billing.status === "canceled";
+  const needsPayment =
+    billing.status === "past_due" || billing.status === "unpaid";
   const planLabel = billing.plan
     ? billing.plan === "annual"
       ? "Annual"
@@ -177,13 +180,15 @@ function BillingTab({ billing }: { billing: BillingInfo }) {
             <p className="text-xs text-muted-foreground">
               {billing.isPremium
                 ? `${planLabel ? `${planLabel} · ` : ""}${
-                    canceling && periodEnd
+                    billing.cancelAtPeriodEnd && periodEnd
                       ? `access until ${periodEnd}`
                       : periodEnd
                         ? `renews ${periodEnd}`
                         : "active"
                   }`
-                : `${PLANS.annual.priceLabel}/yr or ${PLANS.monthly.priceLabel}/mo for unlimited scans, full history, trends & export`}
+                : needsPayment
+                  ? "Update your payment method to restore Premium."
+                  : `${PLANS.annual.priceLabel}/yr or ${PLANS.monthly.priceLabel}/mo for unlimited scans, full history, trends & export`}
             </p>
           </div>
           <span
@@ -198,7 +203,7 @@ function BillingTab({ billing }: { billing: BillingInfo }) {
           </span>
         </div>
 
-        {billing.isPremium ? (
+        {billing.isPremium || (needsPayment && billing.hasBillingAccount) ? (
           <ManageBillingButton className="self-start rounded-lg border border-border px-5 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-60">
             Manage billing
           </ManageBillingButton>

@@ -177,14 +177,19 @@ try {
 
   const meter = loadSource("src/lib/billing/scan-metering.ts");
   for (let i = 0; i < 3; i++)
-    assert.ok(await meter.recordScan(primary, userId, "meal"));
+    assert.ok(
+      (
+        await meter.reserveScan(
+          userId,
+          "meal",
+          "America/Los_Angeles",
+          "test photo",
+        )
+      ).eventId,
+    );
   assert.equal(
     await meter.countScansToday(primary, userId, "America/Los_Angeles"),
     3,
-  );
-  assert.equal(
-    (await meter.gateScan(primary, userId, "America/Los_Angeles")).allowed,
-    true,
   );
   console.log(
     "PASS scan metering: three recorded scans do not block Challenge access",

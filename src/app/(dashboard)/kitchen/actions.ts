@@ -1,38 +1,52 @@
 "use server";
 
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { FREE_KITCHEN_DISHES } from "~/lib/billing/constants";
+import { env } from "~/env";
+import {
+  FREE_HISTORY_DAYS,
+  FREE_KITCHEN_DISHES,
+} from "~/lib/billing/constants";
 import { fetchSubscription } from "~/lib/billing/subscription";
-import { fetchKitchenDishCount } from "~/lib/kitchen";
+import { recentHistoryStart } from "~/lib/date";
+import { createAdminClient } from "~/lib/supabase/admin";
 import { createClient } from "~/lib/supabase/server";
+import { getUserTimeZone } from "~/lib/timezone";
 
 export type KitchenResult =
   | { ok: true }
   | { ok: false; error: string; code?: "duplicate" | "limit" };
 
-/**
- * The free tier caps saved dishes at {@link FREE_KITCHEN_DISHES}; premium is
- * unlimited. Returns an error result when the limit is hit, or null to proceed.
- * Enforced at every save action so a client can't route around it.
- */
-async function checkKitchenLimit(
-  supabase: SupabaseClient,
+async function insertKitchenDish(
   userId: string,
-): Promise<KitchenResult | null> {
-  const { isPremium } = await fetchSubscription(supabase, userId);
-  if (isPremium) return null;
-
-  const count = await fetchKitchenDishCount(supabase, userId);
-  if (count >= FREE_KITCHEN_DISHES) {
-    return {
-      ok: false,
-      code: "limit",
-      error: `Your free plan saves up to ${FREE_KITCHEN_DISHES} dishes. Go Premium for an unlimited Kitchen.`,
-    };
+  dish: Record<string, unknown>,
+): Promise<KitchenResult> {
+  try {
+    const { data, error } = await createAdminClient().rpc("save_kitchen_dish", {
+      p_user_id: userId,
+      p_dish: dish,
+      p_challenge: env.CHALLENGE_EDITION === "true",
+      p_free_limit: FREE_KITCHEN_DISHES,
+    });
+    if (error?.code === UNIQUE_VIOLATION) {
+      return { ok: false, error: DUPLICATE_MESSAGE, code: "duplicate" };
+    }
+    if (error) throw error;
+    if (data === false) {
+      return {
+        ok: false,
+        code: "limit",
+        error: `Your free plan saves up to ${FREE_KITCHEN_DISHES} dishes. Go Premium for an unlimited Kitchen.`,
+      };
+    }
+    if (data !== true) throw new Error("Missing Kitchen save result");
+  } catch (error) {
+    console.error("[saveKitchenDish]", error);
+    return { ok: false, error: "Couldn't save this dish. Please try again." };
   }
-  return null;
+  revalidatePath("/kitchen");
+  revalidatePath("/dashboard");
+  return { ok: true };
 }
 
 /** Postgres unique_violation — the (user_id, lower(name)) index rejected a dupe. */
@@ -94,12 +108,8 @@ export async function saveDishToKitchen(
     return { ok: false, error: "You need to be signed in to save a dish." };
   }
 
-  const limit = await checkKitchenLimit(supabase, user.id);
-  if (limit) return limit;
-
   const d = parsed.data;
-  const { error } = await supabase.from("kitchen_dishes").insert({
-    user_id: user.id,
+  return insertKitchenDish(user.id, {
     name: d.name.trim(),
     source: d.source,
     cuisine: d.cuisine,
@@ -117,18 +127,6 @@ export async function saveDishToKitchen(
     assumptions: d.assumptions,
     tip: d.tip,
   });
-
-  if (error) {
-    if (error.code === UNIQUE_VIOLATION) {
-      return { ok: false, error: DUPLICATE_MESSAGE, code: "duplicate" };
-    }
-    console.error("[saveDishToKitchen]", error);
-    return { ok: false, error: "Couldn't save this dish. Please try again." };
-  }
-
-  revalidatePath("/kitchen");
-  revalidatePath("/dashboard");
-  return { ok: true };
 }
 
 const saveMealSchema = z.object({
@@ -163,24 +161,30 @@ export async function saveMealToKitchen(
     return { ok: false, error: "You need to be signed in to save a dish." };
   }
 
-  const limit = await checkKitchenLimit(supabase, user.id);
-  if (limit) return limit;
-
-  const { data: meal, error: readError } = await supabase
+  const [{ isPremium }, timeZone] = await Promise.all([
+    fetchSubscription(supabase, user.id),
+    getUserTimeZone(),
+  ]);
+  let mealQuery = supabase
     .from("meals")
     .select(
       "dish_name, serving_summary, cuisine, is_south_asian, image_url, calories, protein, carbs, fat, fiber, sugar, confidence, assumptions, tip",
     )
     .eq("id", parsed.data.mealId)
-    .eq("user_id", user.id)
-    .single();
+    .eq("user_id", user.id);
+  if (!isPremium) {
+    mealQuery = mealQuery.gte(
+      "eaten_at",
+      recentHistoryStart(timeZone, FREE_HISTORY_DAYS).toISOString(),
+    );
+  }
+  const { data: meal, error: readError } = await mealQuery.single();
 
   if (readError || !meal) {
     return { ok: false, error: "Couldn't find that meal." };
   }
 
-  const { error } = await supabase.from("kitchen_dishes").insert({
-    user_id: user.id,
+  return insertKitchenDish(user.id, {
     name: parsed.data.name.trim(),
     // Meals don't record which flow produced them; a photo is the safe default
     // and only affects a label on the card.
@@ -200,18 +204,6 @@ export async function saveMealToKitchen(
     assumptions: meal.assumptions ?? [],
     tip: meal.tip,
   });
-
-  if (error) {
-    if (error.code === UNIQUE_VIOLATION) {
-      return { ok: false, error: DUPLICATE_MESSAGE, code: "duplicate" };
-    }
-    console.error("[saveMealToKitchen]", error);
-    return { ok: false, error: "Couldn't save this dish. Please try again." };
-  }
-
-  revalidatePath("/kitchen");
-  revalidatePath("/dashboard");
-  return { ok: true };
 }
 
 /**

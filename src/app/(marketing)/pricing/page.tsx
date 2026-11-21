@@ -259,9 +259,9 @@ export default async function PricingPage() {
             </table>
           </div>
           <p className="mx-auto mt-4 max-w-2xl text-center text-xs text-muted-foreground">
-            *Premium has a generous fair-use limit set well above everyday use
-            (~10 scans/day) to guard against abuse — it slows, never blocks, a
-            real account. Manual entry and Kitchen re-logs never count as scans.
+            *After 300 scans in a rolling 30-day window, Premium scans are
+            spaced 15 minutes apart. Manual entry and Kitchen re-logs are always
+            available.
           </p>
         </div>
       </section>

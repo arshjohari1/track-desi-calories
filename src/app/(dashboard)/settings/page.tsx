@@ -63,6 +63,8 @@ export default async function SettingsPage() {
         plan: subscription.plan,
         status: subscription.status,
         currentPeriodEnd: subscription.currentPeriodEnd,
+        cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+        hasBillingAccount: Boolean(subscription.stripeCustomerId),
       }}
     />
   );

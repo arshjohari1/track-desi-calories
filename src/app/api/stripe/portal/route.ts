@@ -34,12 +34,12 @@ export async function POST(req: Request) {
     );
   }
 
-  const origin = req.headers.get("origin") ?? new URL(req.url).origin;
+  const origin = new URL(req.url).origin;
 
   try {
     const session = await stripe.billingPortal.sessions.create({
       customer: subscription.stripeCustomerId,
-      return_url: `${origin}/settings`,
+      return_url: `${origin}/settings?tab=billing`,
     });
     return NextResponse.json({ url: session.url });
   } catch (err) {

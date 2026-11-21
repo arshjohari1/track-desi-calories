@@ -5,31 +5,18 @@ import { MealRow } from "~/components/dashboard/meal-row";
 import { SaveToKitchenButton } from "~/components/dashboard/save-to-kitchen-button";
 import { FREE_HISTORY_DAYS } from "~/lib/billing/constants";
 import { fetchSubscription } from "~/lib/billing/subscription";
-import { startOfDay } from "~/lib/date";
-import { fetchMeals, groupMealsByDay } from "~/lib/meals";
+import { recentHistoryStart } from "~/lib/date";
+import { fetchMealPage, groupMealsByDay, parseMealCursor } from "~/lib/meals";
 import { createClient } from "~/lib/supabase/server";
 import { getUserTimeZone } from "~/lib/timezone";
 import { DeleteMealButton } from "./delete-meal-button";
 
 const PAGE_SIZE = 20;
-const MAX_LIMIT = 200;
-
-/**
- * "Load older meals" bumps `?limit=` and re-fetches from the top rather than
- * paging with a cursor. Slightly wasteful, but it needs no client state and
- * every row carries a base64 thumbnail, so the ceiling matters more than the
- * redundancy: without one, a long history would pull megabytes per view.
- */
-function parseLimit(raw: string | undefined): number {
-  const n = Number.parseInt(raw ?? "", 10);
-  if (!Number.isFinite(n) || n < PAGE_SIZE) return PAGE_SIZE;
-  return Math.min(n, MAX_LIMIT);
-}
 
 export default async function LogsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ limit?: string }>;
+  searchParams: Promise<{ before?: string }>;
 }) {
   const supabase = await createClient();
   const {
@@ -37,22 +24,23 @@ export default async function LogsPage({
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const limit = parseLimit((await searchParams).limit);
+  const before = parseMealCursor((await searchParams).before);
   const timeZone = await getUserTimeZone();
   const subscription = await fetchSubscription(supabase, user.id);
 
   // Free users see a rolling recent window; premium sees the full history.
   const since = subscription.isPremium
     ? undefined
-    : startOfDay(
-        timeZone,
-        new Date(Date.now() - FREE_HISTORY_DAYS * 24 * 60 * 60 * 1000),
-      );
+    : recentHistoryStart(timeZone, FREE_HISTORY_DAYS);
 
-  const meals = await fetchMeals(supabase, user.id, { limit, since });
-  const days = groupMealsByDay(meals, timeZone);
-  // A full page back means there are probably older meals still unfetched.
-  const hasMore = meals.length >= limit && limit < MAX_LIMIT;
+  const meals = await fetchMealPage(supabase, user.id, {
+    since,
+    before,
+    limit: PAGE_SIZE + 1,
+    includeImages: true,
+  });
+  const days = groupMealsByDay(meals.slice(0, PAGE_SIZE), timeZone);
+  const lastMeal = meals.length > PAGE_SIZE ? meals[PAGE_SIZE - 1] : undefined;
 
   if (days.length === 0) {
     return (
@@ -62,16 +50,24 @@ export default async function LogsPage({
         </span>
         <h1 className="text-2xl font-bold tracking-tight">Logs</h1>
         <p className="max-w-sm text-sm text-muted-foreground">
-          Your meal history and daily totals will appear here once you start
-          logging.
+          {before
+            ? "There are no older meals in this history window."
+            : subscription.isPremium
+              ? "Your meal history will appear here once you start logging."
+              : `No meals in the last ${FREE_HISTORY_DAYS} days. Premium includes your full history.`}
         </p>
         <Link
-          href="/scan"
+          href={before ? "/logs" : "/scan"}
           className="mt-1 flex items-center gap-2 rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700"
         >
           <UploadIcon className="size-4" />
-          Scan your first meal
+          {before ? "Back to newest meals" : "Log a meal"}
         </Link>
+        {!subscription.isPremium && (
+          <Link href="/pricing" className="text-sm font-medium underline">
+            See Premium
+          </Link>
+        )}
       </div>
     );
   }
@@ -82,7 +78,7 @@ export default async function LogsPage({
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Logs</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Every meal you&apos;ve logged, grouped by day with daily totals.
+            Meals on this page, grouped by day.
           </p>
         </div>
         <Link
@@ -134,15 +130,28 @@ export default async function LogsPage({
         ))}
       </div>
 
-      {hasMore && (
-        <div className="mt-6 flex justify-center">
-          <Link
-            href={`/logs?limit=${Math.min(limit + PAGE_SIZE, MAX_LIMIT)}`}
-            className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted"
-          >
-            Load older meals
-          </Link>
-        </div>
+      {(before || lastMeal) && (
+        <nav
+          aria-label="Meal history pages"
+          className="mt-6 flex justify-center gap-3"
+        >
+          {before && (
+            <Link
+              href="/logs"
+              className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-muted"
+            >
+              Newest meals
+            </Link>
+          )}
+          {lastMeal && (
+            <Link
+              href={`/logs?before=${encodeURIComponent(`${lastMeal.eatenAt},${lastMeal.id}`)}`}
+              className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-muted"
+            >
+              Older meals
+            </Link>
+          )}
+        </nav>
       )}
 
       {!subscription.isPremium && (

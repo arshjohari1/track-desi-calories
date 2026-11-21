@@ -122,6 +122,12 @@ export function recentDateParams(
   );
 }
 
+/** Local midnight at the beginning of the last `count` calendar days. */
+export function recentHistoryStart(timeZone: string, count: number): Date {
+  const [first] = recentDateParams(timeZone, count);
+  return parseDateParam(first, timeZone) ?? startOfDay(timeZone);
+}
+
 /** Midnight (in `timeZone`) starting the day `date` falls on, or today by default. */
 export function startOfDay(timeZone: string, date: Date = new Date()): Date {
   return zonedMidnight(dayPartsInTz(date, timeZone), timeZone);

@@ -15,6 +15,7 @@
 
 # Local release screenshots and disposable test-account credentials
 /.codex/release/
+/.codex/commercial/
 
 # next.js
 /.next/

@@ -59,7 +59,7 @@ function toMeal(row: RawMeal): Meal {
     servingSummary: row.serving_summary,
     cuisine: row.cuisine,
     isSouthAsian: Boolean(row.is_south_asian),
-    imageUrl: row.image_url,
+    imageUrl: row.image_url ?? null,
     calories: Number(row.calories) || 0,
     protein: Number(row.protein) || 0,
     carbs: Number(row.carbs) || 0,
@@ -96,6 +96,79 @@ export async function fetchMeals(
   const { data, error } = await query;
   if (error || !data) return [];
   return (data as RawMeal[]).map(toMeal);
+}
+
+type MealCursor = { eatenAt: string; id: string };
+
+export function parseMealCursor(value: unknown): MealCursor | undefined {
+  if (typeof value !== "string") return;
+  const [eatenAt, id, extra] = value.split(",");
+  if (
+    extra !== undefined ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(
+      eatenAt,
+    ) ||
+    !Number.isFinite(Date.parse(eatenAt)) ||
+    !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id ?? "")
+  )
+    return;
+  return { eatenAt, id };
+}
+
+/** Page in a stable order even when multiple meals have the same timestamp. */
+export async function fetchMealPage(
+  supabase: SupabaseClient,
+  userId: string,
+  opts: {
+    since?: Date;
+    until?: Date;
+    before?: MealCursor;
+    limit: number;
+    includeImages?: boolean;
+  },
+): Promise<Meal[]> {
+  let query = supabase
+    .from("meals")
+    .select(
+      opts.includeImages ? MEAL_SELECT : MEAL_SELECT.replace(", image_url", ""),
+    )
+    .eq("user_id", userId)
+    .order("eaten_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(opts.limit);
+
+  if (opts.since) query = query.gte("eaten_at", opts.since.toISOString());
+  if (opts.until) query = query.lt("eaten_at", opts.until.toISOString());
+  if (opts.before) {
+    const { eatenAt, id } = opts.before;
+    query = query.or(
+      `eaten_at.lt.${eatenAt},and(eaten_at.eq.${eatenAt},id.lt.${id})`,
+    );
+  }
+  const { data, error } = await query;
+  if (error)
+    throw new Error("Couldn't load your meal history.", { cause: error });
+  return ((data ?? []) as unknown as RawMeal[]).map(toMeal);
+}
+
+/** Read every matching row in batches small enough for the Data API. */
+export async function* fetchMealBatches(
+  supabase: SupabaseClient,
+  userId: string,
+  window: { since?: Date; until?: Date } = {},
+): AsyncGenerator<Meal[]> {
+  const limit = 250;
+  let before: MealCursor | undefined;
+  for (;;) {
+    const meals = await fetchMealPage(supabase, userId, {
+      ...window,
+      before,
+      limit,
+    });
+    if (meals.length === 0) return;
+    yield meals;
+    before = meals[meals.length - 1];
+  }
 }
 
 export function sumCalories(meals: Meal[]): number {

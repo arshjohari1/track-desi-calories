@@ -110,34 +110,45 @@ test("normal edition preserves paid subscriptions", async () => {
   assert.equal(state.plan, "annual");
 });
 
-function scanGate(isPremium, count) {
-  const query = {
-    select: () => query,
-    eq: () => query,
-    gte: () => query,
-    lt: async () => ({ count, error: null }),
-    // biome-ignore lint/suspicious/noThenProperty: Supabase query builders are thenable; this mock matches that interface.
-    then(resolve) {
-      resolve({ count, error: null });
-    },
-  };
+function reserveScan(challenge, response) {
   const module = loadSource("src/lib/billing/scan-metering.ts", {
-    "./subscription": { fetchSubscription: async () => ({ isPremium }) },
-    "~/lib/supabase/admin": {},
+    "~/env": { env: { CHALLENGE_EDITION: challenge ? "true" : "false" } },
+    "~/lib/supabase/admin": {
+      createAdminClient: () => ({
+        rpc(name, params) {
+          assert.equal(name, "reserve_scan");
+          assert.equal(params.p_challenge, challenge);
+          assert.equal(params.p_free_limit, 2);
+          assert.equal(params.p_fair_use_limit, 300);
+          return { single: async () => ({ data: response, error: null }) };
+        },
+      }),
+    },
   });
-  return module.gateScan({ from: () => query }, "judge", "America/Los_Angeles");
+  return module.reserveScan("user", "meal", "America/Los_Angeles", "photo");
 }
 
-test("full-access accounts can scan beyond both daily and fair-use thresholds", async () => {
-  const gate = await scanGate(true, 500);
-  assert.equal(gate.allowed, true);
-  assert.equal(gate.limit, null);
+test("Challenge scan reservations pass the full-access flag to the database", async () => {
+  const result = await reserveScan(true, {
+    event_id: "scan",
+    retry_after_seconds: 0,
+  });
+  assert.equal(result.eventId, "scan");
 });
 
-test("normal free tier still blocks the third daily scan", async () => {
-  const gate = await scanGate(false, 2);
-  assert.equal(gate.allowed, false);
-  assert.equal(gate.reason, "daily_limit");
+test("scan reservations distinguish the free limit from a premium cooldown", async () => {
+  const free = await reserveScan(false, {
+    event_id: null,
+    retry_after_seconds: 0,
+  });
+  assert.equal(free.response.status, 402);
+  assert.equal((await free.response.json()).code, "scan_limit");
+  const premium = await reserveScan(false, {
+    event_id: null,
+    retry_after_seconds: 45,
+  });
+  assert.equal(premium.response.status, 429);
+  assert.equal(premium.response.headers.get("retry-after"), "45");
 });
 
 test("Challenge checkout refuses payments before reaching Stripe", async () => {
@@ -156,6 +167,128 @@ test("Challenge checkout refuses payments before reaching Stripe", async () => {
   );
   assert.equal(response.status, 403);
   assert.equal((await response.json()).code, "challenge_edition");
+});
+
+test("Stripe webhook retries failed writes and reconciles late events to current Stripe state", async () => {
+  const customer = "cus_test";
+  let profile = {
+    id: "user",
+    stripe_customer_id: customer,
+    billing_revision: 0,
+  };
+  let status = "active";
+  let invoiceStatus = "open";
+  let failWrite = true;
+  const subscription = {
+    id: "sub_test",
+    customer,
+    metadata: { userId: "user" },
+  };
+  const route = loadSource(
+    "src/app/api/stripe/webhook/route.ts",
+    {
+      "~/env": { env: { STRIPE_WEBHOOK_SECRET: "test" } },
+      "~/lib/stripe": {
+        getStripe: () => ({
+          webhooks: { constructEvent: (body) => JSON.parse(body) },
+          subscriptions: {
+            async *list() {
+              yield {
+                ...subscription,
+                status,
+                latest_invoice: {
+                  billing_reason: "subscription_create",
+                  status: invoiceStatus,
+                },
+                cancel_at_period_end: status === "active",
+              };
+            },
+          },
+        }),
+        planFromSubscription: () => "annual",
+        subscriptionPeriodEnd: () => "2027-01-01T00:00:00.000Z",
+      },
+      "~/lib/supabase/admin": {
+        createAdminClient: () => ({
+          from: () => ({
+            select: () => ({
+              eq: () => ({ maybeSingle: async () => ({ data: profile }) }),
+            }),
+            update(values) {
+              return {
+                eq: () => ({
+                  eq: (_column, revision) => ({
+                    select: () => ({
+                      async maybeSingle() {
+                        if (failWrite)
+                          return { error: new Error("database unavailable") };
+                        assert.equal(revision, profile.billing_revision);
+                        profile = { ...profile, ...values };
+                        return { data: { id: "user" } };
+                      },
+                    }),
+                  }),
+                }),
+              };
+            },
+          }),
+        }),
+      },
+    },
+    { console: { error() {} } },
+  );
+  function deliver(type, oldStatus) {
+    return route.POST(
+      new Request("https://example.com/api/stripe/webhook", {
+        method: "POST",
+        body: JSON.stringify({
+          type,
+          data: { object: { ...subscription, status: oldStatus } },
+        }),
+      }),
+    );
+  }
+  assert.equal(
+    (await deliver("customer.subscription.updated", "active")).status,
+    500,
+  );
+  assert.equal(profile.billing_revision, 0);
+  failWrite = false;
+  assert.equal(
+    (await deliver("customer.subscription.updated", "active")).status,
+    200,
+  );
+  assert.equal(profile.is_premium, false);
+  invoiceStatus = "paid";
+  assert.equal(
+    (await deliver("customer.subscription.updated", "active")).status,
+    200,
+  );
+  assert.equal(profile.is_premium, true);
+  assert.equal(profile.cancel_at_period_end, true);
+
+  status = "past_due";
+  assert.equal(
+    (await deliver("customer.subscription.updated", "active")).status,
+    200,
+  );
+  assert.equal(profile.is_premium, false);
+  status = "active";
+  assert.equal(
+    (await deliver("customer.subscription.updated", "past_due")).status,
+    200,
+  );
+  assert.equal(profile.is_premium, true);
+  status = "canceled";
+  assert.equal(
+    (await deliver("customer.subscription.deleted", "canceled")).status,
+    200,
+  );
+  assert.equal(
+    (await deliver("customer.subscription.updated", "active")).status,
+    200,
+  );
+  assert.equal(profile.is_premium, false);
 });
 
 test("scan requests reject payloads exceeding the production upload budget", () => {
@@ -337,8 +470,8 @@ test("CSV export escapes commas, quotes, newlines, and formula-like meal names",
     },
     "~/lib/timezone": { getUserTimeZone: async () => "America/Los_Angeles" },
     "~/lib/meals": {
-      fetchMeals: async () =>
-        names.map((name) => ({
+      async *fetchMealBatches() {
+        const meals = names.map((name) => ({
           eatenAt: "2026-10-26T12:00:00Z",
           dishName: name,
           calories: 200,
@@ -347,7 +480,10 @@ test("CSV export escapes commas, quotes, newlines, and formula-like meal names",
           fat: 6,
           fiber: 4,
           sugar: 5,
-        })),
+        }));
+        yield meals.slice(0, 3);
+        yield meals.slice(3);
+      },
     },
   });
   const response = await route.GET();
@@ -360,6 +496,58 @@ test("CSV export escapes commas, quotes, newlines, and formula-like meal names",
   for (const value of ["'  +1+1", "'@SUM(1)", "'-1+1"])
     assert.ok(csv.includes(value));
   assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("meal history advances past the API's row cap without losing meals on a shared timestamp", async () => {
+  const eatenAt = "2026-10-26T12:00:00.123456+00:00";
+  const rows = Array.from({ length: 1021 }, (_, index) => ({
+    id: `aaaaaaaa-aaaa-4aaa-8aaa-${String(1020 - index).padStart(12, "0")}`,
+    eaten_at: eatenAt,
+    dish_name: "Dal",
+  }));
+  const client = {
+    from() {
+      let limit;
+      let before;
+      const query = {
+        select(fields) {
+          assert.ok(!fields.includes("image_url"));
+          return query;
+        },
+        eq: () => query,
+        order: () => query,
+        limit(value) {
+          limit = value;
+          return query;
+        },
+        or(filter) {
+          assert.ok(filter.includes(`eaten_at.eq.${eatenAt}`));
+          before = /id\.lt\.([^)]*)/.exec(filter)[1];
+          return query;
+        },
+        // biome-ignore lint/suspicious/noThenProperty: Supabase queries are thenable.
+        then(resolve) {
+          const page = rows.filter((row) => !before || row.id < before);
+          resolve({ data: page.slice(0, Math.min(100, limit)) });
+        },
+      };
+      return query;
+    },
+  };
+  const meals = loadSource("src/lib/meals.ts");
+  const ids = [];
+  for await (const page of meals.fetchMealBatches(client, "user")) {
+    ids.push(...page.map((meal) => meal.id));
+  }
+  assert.deepEqual(
+    ids,
+    rows.map((row) => row.id),
+  );
+  assert.ok(meals.parseMealCursor(`${eatenAt},${rows[0].id}`));
+  assert.equal(
+    meals.parseMealCursor(`${eatenAt},${rows[0].id},extra`),
+    undefined,
+  );
 });
 
 test("private pages redirect an expired session before rendering data or a paywall", async () => {

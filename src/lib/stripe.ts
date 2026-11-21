@@ -28,11 +28,6 @@ export function priceIdForPlan(plan: PlanId): string | null {
     : (env.STRIPE_PRICE_ANNUAL ?? null);
 }
 
-/** Whether a Stripe status counts as "premium unlocked". */
-export function isActiveStatus(status: string | null | undefined): boolean {
-  return status === "active" || status === "trialing";
-}
-
 /**
  * The subscription's period end, resilient to Stripe API versions: the Basil
  * API (SDK v18+) moved current_period_end onto subscription items, but older
@@ -50,8 +45,25 @@ export function subscriptionPeriodEnd(sub: Stripe.Subscription): string | null {
 
 /** Infer the plan from the subscription's billing interval. */
 export function planFromSubscription(sub: Stripe.Subscription): PlanId | null {
-  const interval = sub.items?.data?.[0]?.price?.recurring?.interval;
-  if (interval === "year") return "annual";
-  if (interval === "month") return "monthly";
+  const priceId = sub.items?.data?.[0]?.price?.id;
+  if (priceId && priceId === priceIdForPlan("annual")) return "annual";
+  if (priceId && priceId === priceIdForPlan("monthly")) return "monthly";
   return null;
+}
+
+export async function stripeCustomerExists(
+  stripe: Stripe,
+  customerId: string,
+): Promise<boolean> {
+  try {
+    return !(await stripe.customers.retrieve(customerId)).deleted;
+  } catch (error) {
+    if (
+      error instanceof Stripe.errors.StripeInvalidRequestError &&
+      error.code === "resource_missing"
+    ) {
+      return false;
+    }
+    throw error;
+  }
 }
