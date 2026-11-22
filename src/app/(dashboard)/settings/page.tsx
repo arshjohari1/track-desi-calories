@@ -1,7 +1,10 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { fetchScanUsage } from "~/lib/billing/scan-metering";
 import { fetchSubscription } from "~/lib/billing/subscription";
+import { fetchKitchenDishCount } from "~/lib/kitchen";
 import { createClient } from "~/lib/supabase/server";
+import { getUserTimeZone } from "~/lib/timezone";
 import { DEFAULT_UNITS, isValidUnits, UNITS_COOKIE } from "~/lib/units";
 import type { ProfileValues } from "./profile-form";
 import { SettingsClient } from "./settings-client";
@@ -9,7 +12,11 @@ import { SettingsClient } from "./settings-client";
 // Server component: load the user's canonical (metric) profile so the Profile
 // tab's editor can be pre-filled. The dashboard layout already gates unfinished
 // onboarding, so a profile row is expected here.
-export default async function SettingsPage() {
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -30,6 +37,16 @@ export default async function SettingsPage() {
   }
 
   const subscription = await fetchSubscription(supabase, user.id);
+  const timeZone = await getUserTimeZone();
+  const [scanUsage, kitchenCount] = subscription.isPremium
+    ? [null, 0]
+    : await Promise.all([
+        fetchScanUsage(supabase, user.id, timeZone),
+        fetchKitchenDishCount(supabase, user.id),
+      ]);
+  const { tab } = await searchParams;
+  const initialTab =
+    tab === "billing" ? "billing" : tab === "profile" ? "profile" : "account";
 
   const values: ProfileValues = {
     goal: profile.goal,
@@ -53,6 +70,8 @@ export default async function SettingsPage() {
 
   return (
     <SettingsClient
+      key={initialTab}
+      initialTab={initialTab}
       profile={values}
       defaultUnits={defaultUnits}
       fullName={fullName}
@@ -63,6 +82,11 @@ export default async function SettingsPage() {
         plan: subscription.plan,
         status: subscription.status,
         currentPeriodEnd: subscription.currentPeriodEnd,
+        cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+        hasBillingAccount: Boolean(subscription.stripeCustomerId),
+        timeZone,
+        scanUsage,
+        kitchenCount,
       }}
     />
   );

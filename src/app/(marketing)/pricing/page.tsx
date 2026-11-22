@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { UpgradeButton } from "~/components/billing/upgrade-button";
+import { PlanPicker } from "~/components/billing/plan-picker";
 import { ChallengeAccess } from "~/components/challenge-access";
 import { CheckIcon } from "~/components/dashboard/icons";
 import { env } from "~/env";
@@ -9,6 +9,7 @@ import {
   FREE_HISTORY_DAYS,
   FREE_KITCHEN_DISHES,
   PLANS,
+  PREMIUM_FAIR_USE_SCANS_PER_MONTH,
 } from "~/lib/billing/constants";
 import { fetchSubscription } from "~/lib/billing/subscription";
 import { createClient } from "~/lib/supabase/server";
@@ -41,7 +42,7 @@ const FEATURES: Row[] = [
   { label: "Manual entry", free: "Unlimited", premium: "Unlimited" },
   {
     label: "Daily dashboard & recent history",
-    free: `Today + last ${FREE_HISTORY_DAYS} days`,
+    free: `${FREE_HISTORY_DAYS} days, including today`,
     premium: "Full history",
   },
   { label: "Trends & data export", free: "—", premium: "Included" },
@@ -65,7 +66,11 @@ function Bullet({ children, on }: { children: React.ReactNode; on: boolean }) {
   );
 }
 
-export default async function PricingPage() {
+export default async function PricingPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ checkout?: string }>;
+}) {
   if (env.CHALLENGE_EDITION === "true") {
     return (
       <main>
@@ -80,49 +85,68 @@ export default async function PricingPage() {
   } = await supabase.auth.getUser();
   const subscription = user ? await fetchSubscription(supabase, user.id) : null;
   const isPremium = subscription?.isPremium ?? false;
+  const needsPayment =
+    subscription?.status === "past_due" || subscription?.status === "unpaid";
+  const canceled = (await searchParams).checkout === "canceled";
 
   return (
     <div className="bg-background">
-      <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
+      <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-20">
+        {canceled && (
+          <div
+            role="status"
+            className="mx-auto mb-8 max-w-4xl rounded-xl border border-border bg-muted/40 px-5 py-4 text-sm"
+          >
+            Checkout closed. You can choose a plan whenever you&apos;re ready.{" "}
+            <Link
+              href="/dashboard"
+              className="font-semibold underline underline-offset-4"
+            >
+              Back to tracking
+            </Link>
+          </div>
+        )}
         {/* Header */}
         <div className="mx-auto max-w-2xl text-center">
-          <span className="text-sm font-semibold text-orange-700 dark:text-orange-400">
-            Pricing
+          <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+            Plans for your everyday meals
           </span>
-          <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-5xl">
-            Track free. Go deeper for less than a coffee a month.
+          <h1 className="mt-4 text-4xl font-semibold tracking-tighter text-balance sm:text-6xl">
+            Start with your plate.
+            <br />
+            Grow at your pace.
           </h1>
-          <p className="mt-4 text-base text-muted-foreground sm:text-lg">
-            The free plan is genuinely useful — {FREE_DAILY_SCANS} AI scans
-            every day, plus unlimited manual entry and Kitchen re-logs. Premium
-            removes the scan cap and unlocks your full history, trends and
-            export.
+          <p className="mt-5 text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">
+            Everyday tracking is free. Premium gives you more room to scan, save
+            your regular dishes, and see the bigger picture.
           </p>
         </div>
 
         {/* Plan cards */}
         <div className="mx-auto mt-12 grid max-w-4xl grid-cols-1 gap-6 md:grid-cols-2">
           {/* Free */}
-          <div className="flex flex-col rounded-2xl border border-border bg-card p-6 sm:p-8">
-            <h2 className="text-lg font-semibold">Free</h2>
+          <div className="flex flex-col rounded-3xl border border-border bg-card p-6 sm:p-8">
+            <h2 className="text-xl font-semibold tracking-tight">Free</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               Everything you need to log your day.
             </p>
             <p className="mt-5 flex items-baseline gap-1">
-              <span className="text-4xl font-bold tracking-tight">$0</span>
+              <span className="text-5xl font-semibold tracking-tighter">
+                $0
+              </span>
               <span className="text-sm text-muted-foreground">forever</span>
             </p>
             {user ? (
               <Link
                 href="/dashboard"
-                className="mt-6 flex items-center justify-center rounded-lg border border-border px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-muted"
+                className="mt-6 flex min-h-12 items-center justify-center rounded-xl border border-border px-4 py-3 text-sm font-semibold transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 Go to dashboard
               </Link>
             ) : (
               <Link
                 href="/signup"
-                className="mt-6 flex items-center justify-center rounded-lg border border-border px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-muted"
+                className="mt-6 flex min-h-12 items-center justify-center rounded-xl border border-border px-4 py-3 text-sm font-semibold transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 Get started free
               </Link>
@@ -134,71 +158,61 @@ export default async function PricingPage() {
                 Up to {FREE_KITCHEN_DISHES} saved Kitchen dishes
               </Bullet>
               <Bullet on>
-                Today + last {FREE_HISTORY_DAYS} days of history
+                {FREE_HISTORY_DAYS} days of history, including today
               </Bullet>
               <Bullet on={false}>Trends & data export</Bullet>
             </ul>
           </div>
 
           {/* Premium */}
-          <div className="relative flex flex-col rounded-2xl border-2 border-orange-600 bg-card p-6 shadow-lg sm:p-8">
-            <span className="absolute -top-3 left-6 rounded-full bg-orange-600 px-3 py-1 text-xs font-semibold text-white">
-              Most popular
+          <div className="relative flex flex-col rounded-3xl border-2 border-primary bg-card p-6 sm:p-8">
+            <span className="absolute -top-3 left-6 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground">
+              More room for your routine
             </span>
-            <h2 className="text-lg font-semibold">Premium</h2>
+            <h2 className="text-xl font-semibold tracking-tight">Premium</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              For serious tracking, without limits.
+              More scans. Your whole food story.
             </p>
-            <p className="mt-5 flex items-baseline gap-1">
-              <span className="text-4xl font-bold tracking-tight">
-                {PLANS.annual.priceLabel}
-              </span>
-              <span className="text-sm text-muted-foreground">
-                {PLANS.annual.period}
-              </span>
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              or {PLANS.monthly.priceLabel}
-              {PLANS.monthly.period} · cancel anytime
-            </p>
-
             {/* CTA depends on auth + current plan */}
             <div className="mt-6">
               {isPremium ? (
-                <div className="flex items-center justify-center gap-2 rounded-lg border border-orange-600/30 bg-orange-600/5 px-4 py-2.5 text-sm font-semibold text-orange-700 dark:text-orange-400">
+                <div className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-muted px-4 py-3 text-sm font-semibold">
                   <CheckIcon className="size-4" />
                   You&apos;re on Premium
                 </div>
-              ) : user ? (
-                <>
-                  <UpgradeButton
-                    plan="annual"
-                    className="flex w-full items-center justify-center rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700 disabled:opacity-60"
-                  >
-                    Go Premium — {PLANS.annual.priceLabel}/yr
-                  </UpgradeButton>
-                  <div className="mt-2 text-center">
-                    <UpgradeButton
-                      plan="monthly"
-                      className="text-xs font-medium text-muted-foreground underline underline-offset-2 transition-colors hover:text-foreground disabled:opacity-60"
-                      loadingLabel="Starting…"
-                    >
-                      or pay monthly ({PLANS.monthly.priceLabel}/mo)
-                    </UpgradeButton>
-                  </div>
-                </>
-              ) : (
+              ) : needsPayment ? (
                 <Link
-                  href="/signup"
-                  className="flex w-full items-center justify-center rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700"
+                  href="/settings?tab=billing"
+                  className="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground"
                 >
-                  Get started
+                  Update payment method
                 </Link>
+              ) : user ? (
+                <PlanPicker />
+              ) : (
+                <>
+                  <p className="mb-2 text-5xl font-semibold tracking-tighter">
+                    {PLANS.annual.priceLabel}
+                    <span className="text-base font-normal tracking-normal text-muted-foreground">
+                      /year
+                    </span>
+                  </p>
+                  <p className="mb-5 text-sm text-muted-foreground">
+                    or {PLANS.monthly.priceLabel}/month. No free trial. Cancel
+                    future renewals anytime.
+                  </p>
+                  <Link
+                    href="/signup"
+                    className="flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+                  >
+                    Get started
+                  </Link>
+                </>
               )}
             </div>
 
             <ul className="mt-6 flex flex-col gap-3">
-              <Bullet on>Unlimited AI scans*</Bullet>
+              <Bullet on>No daily AI scan cap*</Bullet>
               <Bullet on>Unlimited manual entry</Bullet>
               <Bullet on>Unlimited saved Kitchen dishes</Bullet>
               <Bullet on>Full history — every day you&apos;ve logged</Bullet>
@@ -259,9 +273,9 @@ export default async function PricingPage() {
             </table>
           </div>
           <p className="mx-auto mt-4 max-w-2xl text-center text-xs text-muted-foreground">
-            *Premium has a generous fair-use limit set well above everyday use
-            (~10 scans/day) to guard against abuse — it slows, never blocks, a
-            real account. Manual entry and Kitchen re-logs never count as scans.
+            *After {PREMIUM_FAIR_USE_SCANS_PER_MONTH} scans in a rolling 30-day
+            window, Premium scans are spaced 15 minutes apart. Manual entry and
+            Kitchen re-logs are always available.
           </p>
         </div>
       </section>

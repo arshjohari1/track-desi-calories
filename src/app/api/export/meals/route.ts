@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { fetchSubscription } from "~/lib/billing/subscription";
 import { toDateParam } from "~/lib/date";
-import { fetchMeals } from "~/lib/meals";
+import { fetchMealBatches } from "~/lib/meals";
 import { createClient } from "~/lib/supabase/server";
 import { getUserTimeZone } from "~/lib/timezone";
 
@@ -37,7 +37,6 @@ export async function GET() {
   }
 
   const timeZone = await getUserTimeZone();
-  const meals = await fetchMeals(supabase, user.id, { limit: 10000 });
 
   const header = [
     "eaten_at",
@@ -54,23 +53,33 @@ export async function GET() {
   ];
 
   const lines = [header.map(csvCell).join(",")];
-  for (const m of meals) {
-    lines.push(
-      [
-        m.eatenAt,
-        m.dishName,
-        m.servingSummary ?? "",
-        m.cuisine ?? "",
-        Math.round(m.calories),
-        m.protein,
-        m.carbs,
-        m.fat,
-        m.fiber,
-        m.sugar,
-        m.confidence ?? "",
-      ]
-        .map(csvCell)
-        .join(","),
+  try {
+    for await (const meals of fetchMealBatches(supabase, user.id)) {
+      for (const m of meals) {
+        lines.push(
+          [
+            m.eatenAt,
+            m.dishName,
+            m.servingSummary ?? "",
+            m.cuisine ?? "",
+            m.calories,
+            m.protein,
+            m.carbs,
+            m.fat,
+            m.fiber,
+            m.sugar,
+            m.confidence ?? "",
+          ]
+            .map(csvCell)
+            .join(","),
+        );
+      }
+    }
+  } catch (error) {
+    console.error("[export/meals]", error);
+    return NextResponse.json(
+      { error: "Couldn't export your meal history. Please try again." },
+      { status: 503 },
     );
   }
   const csv = lines.join("\r\n");

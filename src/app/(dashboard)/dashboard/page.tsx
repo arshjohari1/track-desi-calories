@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LogDishButton } from "~/app/(dashboard)/kitchen/log-dish-button";
+import { CheckoutReturn } from "~/components/billing/checkout-return";
+import { ScanAllowance } from "~/components/billing/plan-usage";
 import {
   KitchenIcon,
   LogsIcon,
@@ -8,13 +10,17 @@ import {
   UploadIcon,
 } from "~/components/dashboard/icons";
 import { MealRow } from "~/components/dashboard/meal-row";
-import { FREE_DAILY_SCANS } from "~/lib/billing/constants";
-import { countScansToday } from "~/lib/billing/scan-metering";
+import {
+  FREE_HISTORY_DAYS,
+  FREE_KITCHEN_DISHES,
+} from "~/lib/billing/constants";
+import { fetchScanUsage } from "~/lib/billing/scan-metering";
 import { fetchSubscription } from "~/lib/billing/subscription";
 import {
   endOfDay,
   formatDayLabel,
   parseDateParam,
+  recentHistoryStart,
   startOfDay,
 } from "~/lib/date";
 import { getCalorieStatus } from "~/lib/goal-status";
@@ -89,14 +95,14 @@ function EmptyState({
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ date?: string; upgraded?: string }>;
+  searchParams: Promise<{
+    date?: string;
+    checkout?: string;
+    session_id?: string;
+  }>;
 }) {
-  const { date, upgraded } = await searchParams;
+  const { date, checkout, session_id: sessionId } = await searchParams;
   const timeZone = await getUserTimeZone();
-  const selectedDay = parseDateParam(date, timeZone) ?? startOfDay(timeZone);
-  const dayEnd = endOfDay(timeZone, selectedDay);
-  const isToday = selectedDay.getTime() === startOfDay(timeZone).getTime();
-  const dayLabel = formatDayLabel(selectedDay, timeZone);
 
   const supabase = await createClient();
   const {
@@ -105,6 +111,17 @@ export default async function DashboardPage({
 
   if (!user) redirect("/login");
   const userId = user.id;
+  const subscription = await fetchSubscription(supabase, userId);
+  const today = startOfDay(timeZone);
+  const selectedDay = parseDateParam(date, timeZone) ?? today;
+  const historyStart = subscription.isPremium
+    ? undefined
+    : recentHistoryStart(timeZone, FREE_HISTORY_DAYS);
+  if (historyStart && selectedDay < historyStart) redirect("/logs");
+
+  const dayEnd = endOfDay(timeZone, selectedDay);
+  const isToday = selectedDay.getTime() === today.getTime();
+  const dayLabel = formatDayLabel(selectedDay, timeZone);
   // Display name from Auth user_metadata; greet with just the first name.
   const fullName =
     typeof user?.user_metadata?.full_name === "string"
@@ -118,8 +135,7 @@ export default async function DashboardPage({
     recentMeals,
     topDishes,
     savedDishCount,
-    subscription,
-    scansUsedToday,
+    scanUsage,
   ] = await Promise.all([
     supabase
       .from("profiles")
@@ -127,16 +143,13 @@ export default async function DashboardPage({
       .eq("id", userId)
       .maybeSingle(),
     fetchMeals(supabase, userId, { since: selectedDay, until: dayEnd }),
-    fetchMeals(supabase, userId, { limit: 5 }),
+    fetchMeals(supabase, userId, { limit: 5, since: historyStart }),
     // The rail is the point of the Kitchen: repeat logging happens here, not
     // on a page the user has to navigate to.
     fetchKitchenDishes(supabase, userId, { limit: 3 }),
     fetchKitchenDishCount(supabase, userId),
-    fetchSubscription(supabase, userId),
-    countScansToday(supabase, userId, timeZone),
+    subscription.isPremium ? null : fetchScanUsage(supabase, userId, timeZone),
   ]);
-
-  const scansLeft = Math.max(0, FREE_DAILY_SCANS - scansUsedToday);
 
   const target: number | null = profile?.daily_calorie_target ?? null;
   const consumed = Math.round(sumCalories(dayMeals));
@@ -197,28 +210,17 @@ export default async function DashboardPage({
         </span>
       </div>
 
-      {upgraded === "1" && !subscription.isChallengeEdition && (
-        <div className="mb-6 rounded-lg border border-green-600/30 bg-green-600/5 px-4 py-3 text-sm font-medium text-green-700 dark:text-green-400">
-          🎉 Thanks for upgrading! Your Premium features are unlocking now — if
-          anything still looks locked, refresh in a moment.
-        </div>
-      )}
+      {checkout === "success" &&
+        sessionId &&
+        !subscription.isChallengeEdition && (
+          <CheckoutReturn sessionId={sessionId} />
+        )}
 
       {/* Free-tier meter: reinforces the daily allowance and offers the upgrade
           path. Hidden for premium, who have no daily cap. */}
-      {!subscription.isPremium && (
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-4 py-2.5 shadow-sm">
-          <p className="text-sm text-muted-foreground">
-            <span className="font-semibold text-foreground">{scansLeft}</span>{" "}
-            of {FREE_DAILY_SCANS} free AI scans left today
-            {scansLeft === 0 && " · resets at midnight"}
-          </p>
-          <Link
-            href="/pricing"
-            className="text-sm font-semibold text-orange-600 transition-colors hover:text-orange-700"
-          >
-            Go Premium →
-          </Link>
+      {scanUsage && (
+        <div className="mb-6">
+          <ScanAllowance usage={scanUsage} />
         </div>
       )}
 
@@ -304,7 +306,15 @@ export default async function DashboardPage({
               </div>
               <div className="px-2 text-center sm:px-4 sm:text-left">
                 <p className="text-xs text-muted-foreground">Saved dishes</p>
-                <p className="mt-0.5 text-lg font-bold">{savedDishCount}</p>
+                <p className="mt-0.5 text-lg font-bold">
+                  {savedDishCount}
+                  {!subscription.isPremium && (
+                    <span className="text-base font-normal text-muted-foreground">
+                      {" "}
+                      / {FREE_KITCHEN_DISHES}
+                    </span>
+                  )}
+                </p>
               </div>
             </div>
           </Card>

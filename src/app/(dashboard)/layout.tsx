@@ -4,7 +4,7 @@ import { TimezoneSync } from "~/components/dashboard/timezone-sync";
 import { DashboardTopbar } from "~/components/dashboard/topbar";
 import { FREE_HISTORY_DAYS } from "~/lib/billing/constants";
 import { fetchSubscription } from "~/lib/billing/subscription";
-import { startOfDay } from "~/lib/date";
+import { recentHistoryStart } from "~/lib/date";
 import { fetchMealDaySummaries } from "~/lib/meals";
 import { createClient } from "~/lib/supabase/server";
 import { getUserTimeZone } from "~/lib/timezone";
@@ -42,10 +42,7 @@ export default async function DashboardLayout({
   // Free users' day-picker only reaches back the recent window; premium is full.
   const since = isPremium
     ? undefined
-    : startOfDay(
-        timeZone,
-        new Date(Date.now() - FREE_HISTORY_DAYS * 24 * 60 * 60 * 1000),
-      );
+    : recentHistoryStart(timeZone, FREE_HISTORY_DAYS);
   const days = await fetchMealDaySummaries(supabase, user.id, timeZone, {
     since,
   });

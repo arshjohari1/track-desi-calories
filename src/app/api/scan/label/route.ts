@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { describeAiError } from "~/lib/ai/errors";
 import { readNutritionLabel } from "~/lib/ai/food";
 import { labelRequestSchema } from "~/lib/ai/scan-request";
-import { gateScan, recordScan, refundScan } from "~/lib/billing/scan-metering";
+import { refundScan, reserveScan } from "~/lib/billing/scan-metering";
 import { createClient } from "~/lib/supabase/server";
 import { getUserTimeZone } from "~/lib/timezone";
 
@@ -34,29 +34,20 @@ export async function POST(req: Request) {
     );
   }
 
-  // Meter the free tier before the AI call. A label scan is a single call and
-  // counts once.
-  const timeZone = await getUserTimeZone();
-  const gate = await gateScan(supabase, user.id, timeZone);
-  if (!gate.allowed) {
-    return NextResponse.json(
-      {
-        error: `You've used your ${gate.limit} free scans for today. They reset at midnight — or go Premium for unlimited scans.`,
-        code: "scan_limit",
-        used: gate.usedToday,
-        limit: gate.limit,
-      },
-      { status: 402 },
-    );
-  }
-
-  const eventId = await recordScan(supabase, user.id, "label");
+  const reservation = await reserveScan(
+    user.id,
+    "label",
+    await getUserTimeZone(),
+    parsed.data.image,
+  );
+  if ("response" in reservation) return reservation.response;
+  const { eventId } = reservation;
 
   try {
     const label = await readNutritionLabel(parsed.data.image);
     return NextResponse.json({ label });
   } catch (err) {
-    if (eventId) await refundScan(eventId);
+    await refundScan(eventId);
     console.error("[scan/label]", err);
     const { status, message, reason } = describeAiError(err);
     console.error("[scan/label] reason:", reason);

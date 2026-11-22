@@ -50,6 +50,7 @@ export function ScanFlow() {
   // the model sees; it never reaches the database.
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<FoodAnalysis | null>(null);
+  const [scanId, setScanId] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   // Questions whose "Other" option is selected, so a free-text field is shown.
   const [otherActive, setOtherActive] = useState<Record<string, boolean>>({});
@@ -69,6 +70,7 @@ export function ScanFlow() {
     setImageUrl(null);
     setThumbUrl(null);
     setAnalysis(null);
+    setScanId(null);
     setAnswers({});
     setOtherActive({});
     setMacros(null);
@@ -115,6 +117,7 @@ export function ScanFlow() {
     setLimitMessage(null);
     setMacros(null);
     setAnalysis(null);
+    setScanId(null);
     setAnswers({});
     setOtherActive({});
 
@@ -136,11 +139,12 @@ export function ScanFlow() {
     setStep("analyzing");
 
     try {
-      const { analysis: result } = await postJson<{ analysis: FoodAnalysis }>(
-        "/api/scan/analyze",
-        { image: dataUrl },
-      );
+      const { analysis: result, scanId } = await postJson<{
+        analysis: FoodAnalysis;
+        scanId: string;
+      }>("/api/scan/analyze", { image: dataUrl });
       setAnalysis(result);
+      setScanId(scanId);
       setStep("questions");
     } catch (err) {
       if (err instanceof ScanRequestError && err.code === "scan_limit") {
@@ -174,13 +178,14 @@ export function ScanFlow() {
     false;
 
   const submitAnswers = async () => {
-    if (!analysis || !imageUrl) return;
+    if (!analysis || !imageUrl || !scanId) return;
     setError(null);
     setStep("estimating");
     try {
       const { macros: result } = await postJson<{ macros: FoodMacros }>(
         "/api/scan/estimate",
         {
+          scanId,
           image: imageUrl,
           analysis: {
             dishName: analysis.dishName,

@@ -17,6 +17,7 @@ export type Subscription = {
   plan: PlanId | null;
   currentPeriodEnd: string | null;
   stripeCustomerId: string | null;
+  cancelAtPeriodEnd: boolean;
 };
 
 const FREE: Subscription = {
@@ -26,6 +27,7 @@ const FREE: Subscription = {
   plan: null,
   currentPeriodEnd: null,
   stripeCustomerId: null,
+  cancelAtPeriodEnd: false,
 };
 
 /**
@@ -45,7 +47,7 @@ export async function fetchSubscription(
   const { data, error } = await supabase
     .from("profiles")
     .select(
-      "is_premium, subscription_status, plan, current_period_end, stripe_customer_id",
+      "is_premium, subscription_status, plan, current_period_end, stripe_customer_id, cancel_at_period_end",
     )
     .eq("id", userId)
     .maybeSingle();
@@ -59,5 +61,6 @@ export async function fetchSubscription(
     plan: (data.plan as PlanId | null) ?? null,
     currentPeriodEnd: data.current_period_end ?? null,
     stripeCustomerId: data.stripe_customer_id ?? null,
+    cancelAtPeriodEnd: Boolean(data.cancel_at_period_end),
   };
 }

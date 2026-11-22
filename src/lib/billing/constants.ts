@@ -18,9 +18,7 @@ export const FREE_KITCHEN_DISHES = 3;
 export const FREE_HISTORY_DAYS = 14;
 
 /**
- * Premium fair-use backstop over a rolling 30 days. This never hard-blocks a
- * paying user — it only flags a runaway/abusive account for review, set well
- * above any real usage (~10/day).
+ * Premium scans are spaced 15 minutes apart once this rolling threshold is hit.
  */
 export const PREMIUM_FAIR_USE_SCANS_PER_MONTH = 300;
 

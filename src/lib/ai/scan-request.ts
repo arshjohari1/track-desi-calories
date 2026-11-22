@@ -28,6 +28,7 @@ export const labelRequestSchema = z.object({
 });
 
 export const estimateRequestSchema = z.object({
+  scanId: z.uuid(),
   image: imageDataUrl,
   analysis: z.object({
     dishName: z.string().min(1).max(200),

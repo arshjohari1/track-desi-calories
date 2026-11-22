@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ScanAllowance } from "~/components/billing/plan-usage";
 import { LabelIcon, PlusIcon, ScanIcon } from "~/components/dashboard/icons";
+import { fetchScanUsage } from "~/lib/billing/scan-metering";
+import { fetchSubscription } from "~/lib/billing/subscription";
 import { createClient } from "~/lib/supabase/server";
+import { getUserTimeZone } from "~/lib/timezone";
 import { cn } from "~/lib/utils";
 import { LabelFlow } from "./label-flow";
 import { ManualFlow } from "./manual-flow";
@@ -62,6 +66,10 @@ export default async function ScanPage({
   const active: Mode =
     mode === "label" ? "label" : mode === "manual" ? "manual" : "photo";
   const heading = HEADINGS[active];
+  const subscription = await fetchSubscription(supabase, user.id);
+  const usage = subscription.isPremium
+    ? null
+    : await fetchScanUsage(supabase, user.id, await getUserTimeZone());
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -69,6 +77,12 @@ export default async function ScanPage({
         <h1 className="text-2xl font-bold tracking-tight">{heading.title}</h1>
         <p className="mt-1 text-sm text-muted-foreground">{heading.subtitle}</p>
       </div>
+
+      {usage && (
+        <div className="mb-6">
+          <ScanAllowance usage={usage} />
+        </div>
+      )}
 
       {/* Full-width split on phones so each tab is a comfortable target; hugs
           its content again from `sm` up. */}
