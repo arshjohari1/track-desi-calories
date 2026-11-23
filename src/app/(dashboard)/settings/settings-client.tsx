@@ -8,15 +8,20 @@ import type { ScanUsage } from "~/lib/billing/scan-metering";
 import type { Units } from "~/lib/units";
 import { cn } from "~/lib/utils";
 import { type AccountState, updateFullName } from "./actions";
+import { DeleteAccount } from "./delete-account";
 import { ProfileForm, type ProfileValues } from "./profile-form";
 
 export type BillingInfo = {
   isChallengeEdition: boolean;
   isPremium: boolean;
+  inGracePeriod: boolean;
+  graceUntil: string | null;
   plan: PlanId | null;
   status: string | null;
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
+  scheduledPlan: PlanId | null;
+  scheduledChangeAt: string | null;
   hasBillingAccount: boolean;
   timeZone: string;
   scanUsage: ScanUsage | null;
@@ -34,7 +39,15 @@ type Tab = (typeof tabs)[number]["key"];
 const inputClass =
   "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500";
 
-function AccountTab({ fullName, email }: { fullName: string; email: string }) {
+function AccountTab({
+  fullName,
+  email,
+  hasSubscription,
+}: {
+  fullName: string;
+  email: string;
+  hasSubscription: boolean;
+}) {
   const [state, formAction, isPending] = useActionState<AccountState, FormData>(
     updateFullName,
     {},
@@ -127,6 +140,8 @@ function AccountTab({ fullName, email }: { fullName: string; email: string }) {
         </p>
         <ThemeToggle />
       </section>
+
+      <DeleteAccount hasSubscription={hasSubscription} />
     </div>
   );
 }
@@ -183,7 +198,16 @@ export function SettingsClient({
         {/* Tab content */}
         <div>
           {activeTab === "account" && (
-            <AccountTab fullName={fullName} email={email} />
+            <AccountTab
+              fullName={fullName}
+              email={email}
+              hasSubscription={
+                !billing.isChallengeEdition &&
+                (billing.isPremium ||
+                  billing.status === "past_due" ||
+                  billing.status === "unpaid")
+              }
+            />
           )}
           {activeTab === "profile" && (
             <ProfileForm profile={profile} defaultUnits={defaultUnits} />

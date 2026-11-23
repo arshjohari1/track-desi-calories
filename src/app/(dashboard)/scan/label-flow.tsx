@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   CheckIcon,
   LabelIcon,
@@ -10,6 +10,7 @@ import {
   UploadIcon,
 } from "~/components/dashboard/icons";
 import { SaveToKitchenButton } from "~/components/dashboard/save-to-kitchen-button";
+import { ScanCooldownCard } from "~/components/dashboard/scan-cooldown-card";
 import { ScanLimitCard } from "~/components/dashboard/scan-limit-card";
 import {
   type AmountInput,
@@ -93,7 +94,12 @@ function limitDecimals(value: string, places = 2): string {
   return value.slice(0, dot + 1 + places);
 }
 
-export function LabelFlow() {
+export function LabelFlow({
+  needsPayment = false,
+}: {
+  /** A renewal failed: point the scan-limit card at billing. */
+  needsPayment?: boolean;
+}) {
   const [step, setStep] = useState<Step>("upload");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   // The display-sized copy we persist. The full-size `imageUrl` above is what
@@ -104,6 +110,9 @@ export function LabelFlow() {
   // Set when the free daily scan limit is hit — swaps the dropzone for an
   // upgrade prompt rather than a red error.
   const [limitMessage, setLimitMessage] = useState<string | null>(null);
+  // Premium fair-use spacing: when the next scan is allowed (epoch ms).
+  const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
+  const endCooldown = useCallback(() => setCooldownUntil(null), []);
   const [dragActive, setDragActive] = useState(false);
 
   // Editable per-serving values (strings so the fields can be cleared/typed).
@@ -197,6 +206,15 @@ export function LabelFlow() {
       setAmountMode("servings");
       setStep("result");
     } catch (err) {
+      if (err instanceof ScanRequestError && err.code === "fair_use_cooldown") {
+        setCooldownUntil(
+          Date.now() + (err.retryAfterSeconds ?? 15 * 60) * 1000,
+        );
+        setImageUrl(null);
+        setThumbUrl(null);
+        setStep("upload");
+        return;
+      }
       if (err instanceof ScanRequestError && err.code === "scan_limit") {
         setLimitMessage(err.message);
         setImageUrl(null);
@@ -341,7 +359,13 @@ export function LabelFlow() {
         </p>
       )}
 
-      {limitMessage && <ScanLimitCard message={limitMessage} />}
+      {limitMessage && (
+        <ScanLimitCard message={limitMessage} needsPayment={needsPayment} />
+      )}
+
+      {cooldownUntil !== null && (
+        <ScanCooldownCard availableAt={cooldownUntil} onReady={endCooldown} />
+      )}
 
       <input
         ref={fileInputRef}
@@ -351,7 +375,7 @@ export function LabelFlow() {
         className="hidden"
       />
 
-      {step === "upload" && !limitMessage && (
+      {step === "upload" && !limitMessage && cooldownUntil === null && (
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
@@ -720,8 +744,8 @@ export function LabelFlow() {
                 Logged to your day
               </div>
               <p className="text-sm text-muted-foreground">
-                {scaled.calories.toLocaleString()} kcal added to today&apos;s
-                total. It&apos;s in your recent meals and logs now.
+                {scaled.calories.toLocaleString()} kcal added to today’s total.
+                It’s in your recent meals and logs now.
               </p>
               <div className="flex flex-wrap gap-3 pt-1">
                 <Link

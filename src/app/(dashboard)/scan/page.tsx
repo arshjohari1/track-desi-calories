@@ -67,7 +67,7 @@ export default async function ScanPage({
     mode === "label" ? "label" : mode === "manual" ? "manual" : "photo";
   const heading = HEADINGS[active];
   const subscription = await fetchSubscription(supabase, user.id);
-  const usage = subscription.isPremium
+  const usage = subscription.unlimitedScans
     ? null
     : await fetchScanUsage(supabase, user.id, await getUserTimeZone());
 
@@ -80,7 +80,10 @@ export default async function ScanPage({
 
       {usage && (
         <div className="mb-6">
-          <ScanAllowance usage={usage} />
+          <ScanAllowance
+            usage={usage}
+            needsPayment={subscription.status === "past_due"}
+          />
         </div>
       )}
 
@@ -109,11 +112,11 @@ export default async function ScanPage({
       </div>
 
       {active === "label" ? (
-        <LabelFlow />
+        <LabelFlow needsPayment={subscription.status === "past_due"} />
       ) : active === "manual" ? (
         <ManualFlow />
       ) : (
-        <ScanFlow />
+        <ScanFlow needsPayment={subscription.status === "past_due"} />
       )}
     </div>
   );

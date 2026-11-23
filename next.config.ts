@@ -5,11 +5,12 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   experimental: {
     serverActions: {
-      // `logMeal` is a Server Action that carries the compressed meal photo as a
-      // base64 data URL. The default 1 MB action-body limit can reject larger
-      // photos even though the analyze/estimate API routes accept them, so lift
-      // it to cover the ~12 MB image cap enforced in scan-request / logMeal.
-      bodySizeLimit: "13mb",
+      // `logMeal` and `saveDishToKitchen` carry only the 320px display
+      // thumbnail (~15-30 KB; at most 100 KB is stored, see image-limits.ts).
+      // Full-size AI images go to the /api/scan routes, not Server Actions.
+      // 2 MB leaves room for an older cached client's larger thumbnail
+      // (schemas accept up to 1 MB and store it only if it fits).
+      bodySizeLimit: "2mb",
     },
   },
   // Conservative security headers on every response. Deliberately no

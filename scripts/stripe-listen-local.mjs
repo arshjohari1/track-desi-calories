@@ -33,6 +33,11 @@ const events = [
   "customer.subscription.deleted",
   "invoice.paid",
   "invoice.payment_failed",
+  "subscription_schedule.created",
+  "subscription_schedule.updated",
+  "subscription_schedule.released",
+  "subscription_schedule.canceled",
+  "subscription_schedule.completed",
 ].join(",");
 const baseArgs = [
   "listen",

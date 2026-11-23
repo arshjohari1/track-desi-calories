@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { PLANS, type PlanId } from "~/lib/billing/constants";
 import { cn } from "~/lib/utils";
@@ -67,6 +68,15 @@ export function PlanPicker() {
       </div>
       <p className="mt-3 text-center text-xs leading-relaxed text-muted-foreground">
         Secure checkout with Stripe. Any applicable tax is shown before payment.
+        By subscribing, you agree to our{" "}
+        <Link href="/terms" className="underline underline-offset-4">
+          Terms
+        </Link>{" "}
+        and{" "}
+        <Link href="/refunds" className="underline underline-offset-4">
+          Refund &amp; Cancellation Policy
+        </Link>
+        .
       </p>
     </div>
   );

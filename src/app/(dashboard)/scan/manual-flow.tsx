@@ -110,8 +110,8 @@ export function ManualFlow() {
           Logged to your day
         </div>
         <p className="text-sm text-muted-foreground">
-          {Math.round(caloriesNum).toLocaleString()} kcal added to today&apos;s
-          total. It&apos;s in your recent meals and logs now.
+          {Math.round(caloriesNum).toLocaleString()} kcal added to today’s
+          total. It’s in your recent meals and logs now.
         </p>
         <div className="flex flex-wrap gap-3 pt-1">
           <Link

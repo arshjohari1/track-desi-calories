@@ -285,6 +285,53 @@ try {
     "PASS Kitchen limit: concurrent saves stop at three; direct quota and billing bypasses are denied",
   );
 
+  // Direct Data API writes can't store oversized photos; normal thumbnails can.
+  const photo = (length) => `data:image/jpeg;base64,${"A".repeat(length - 23)}`;
+  const oversized = await primary.from("meals").insert({
+    user_id: id,
+    dish_name: "oversized",
+    calories: 1,
+    image_url: photo(100_001),
+  });
+  assert.equal(oversized.error?.code, "23514");
+  const thumbnail = check(
+    await primary
+      .from("meals")
+      .insert({
+        user_id: id,
+        dish_name: "thumbnail",
+        calories: 1,
+        image_url: photo(30_000),
+      })
+      .select("id")
+      .single(),
+  );
+  assert.equal(
+    (
+      await primary
+        .from("meals")
+        .update({ image_url: photo(5_000_000) })
+        .eq("id", thumbnail.id)
+    ).error?.code,
+    "23514",
+  );
+  const [savedDish] = check(
+    await primary.from("kitchen_dishes").select("id").eq("user_id", id),
+  );
+  assert.equal(
+    (
+      await primary
+        .from("kitchen_dishes")
+        .update({ thumb_url: photo(1_000_000) })
+        .eq("id", savedDish.id)
+    ).error?.code,
+    "23514",
+  );
+  check(await primary.from("meals").delete().eq("id", thumbnail.id));
+  console.log(
+    "PASS Stored photos: direct inserts and updates over 100 KB are rejected; thumbnails are kept",
+  );
+
   await premium(id, true);
   for (let i = 8; i < 11; i++)
     assert.equal(
@@ -402,6 +449,48 @@ try {
       `PASS ${edition}: full history, Trends and CSV; ${edition === "challenge" ? "scan/Kitchen limits bypassed" : "paid access unlocked"}`,
     );
   }
+
+  // Account deletion removes the user and every row that belongs to them.
+  env.CHALLENGE_EDITION = "false";
+  const deletion = load("src/lib/account-deletion.ts");
+  const leaving = await createUser(secondary);
+  check(
+    await secondary
+      .from("meals")
+      .insert({ user_id: leaving, dish_name: "Dal", calories: 300 }),
+  );
+  assert.ok(
+    (await scans.reserveScan(leaving, "label", timeZone, "label")).eventId,
+  );
+  const rows = async () => {
+    const counts = {};
+    for (const [table, column] of [
+      ["profiles", "id"],
+      ["meals", "user_id"],
+      ["scan_events", "user_id"],
+      ["scan_quota_timezones", "user_id"],
+    ]) {
+      const { count: n, error } = await admin
+        .from(table)
+        .select("*", { count: "exact", head: true })
+        .eq(column, leaving);
+      assert.equal(error, null, error?.message);
+      counts[table] = n;
+    }
+    return counts;
+  };
+  assert.ok(Object.values(await rows()).every((n) => n > 0));
+  assert.equal((await deletion.deleteUserAccount(leaving)).ok, true);
+  users.splice(users.indexOf(leaving), 1);
+  assert.ok(Object.values(await rows()).every((n) => n === 0));
+  assert.equal(
+    (await admin.auth.admin.getUserById(leaving)).data.user ?? null,
+    null,
+  );
+  console.log(
+    "PASS Account deletion: user, profile, meals, scan records and quota zone are removed",
+  );
+
   console.log(
     "All billing tier integration checks passed against isolated local Supabase. No AI calls or Stripe payments made.",
   );

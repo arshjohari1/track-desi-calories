@@ -1,11 +1,10 @@
-import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
-import type Stripe from "stripe";
 import { env } from "~/env";
+import { openCheckout } from "~/lib/billing/checkout";
 import type { PlanId } from "~/lib/billing/constants";
 import { billingOrigin } from "~/lib/billing/origin";
 import { fetchSubscription } from "~/lib/billing/subscription";
-import { getStripe, priceIdForPlan, stripeCustomerExists } from "~/lib/stripe";
+import { getStripe, priceIdForPlan } from "~/lib/stripe";
 import { createClient } from "~/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -13,6 +12,8 @@ export const runtime = "nodejs";
 /**
  * Start a Stripe Checkout session for a Premium subscription and return its URL
  * for the client to redirect to. Annual is the default (the steered plan).
+ * `openCheckout` guarantees one payable session and at most one subscription
+ * per user (see src/lib/billing/checkout.ts).
  *
  * Until Stripe is configured (secret key + price ids), this returns 503 with a
  * "not_configured" code so the UI can show "launching soon" instead of failing.
@@ -96,39 +97,39 @@ export async function POST(req: Request) {
       { status: 403 },
     );
 
-  const params: Stripe.Checkout.SessionCreateParams = {
-    mode: "subscription",
-    managed_payments: { enabled: true },
-    line_items: [{ price: priceId, quantity: 1 }],
-    success_url: `${origin}/dashboard?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${origin}/pricing?checkout=canceled`,
-    client_reference_id: user.id,
-    metadata: { userId: user.id, plan },
-    subscription_data: { metadata: { userId: user.id, plan } },
-    allow_promotion_codes: true,
-  };
-
-  // Reuse the existing Stripe customer if we have one; otherwise seed the email.
   try {
-    if (
-      subscription.stripeCustomerId &&
-      (await stripeCustomerExists(stripe, subscription.stripeCustomerId))
-    ) {
-      params.customer = subscription.stripeCustomerId;
-    } else if (user.email) {
-      params.customer_email = user.email;
-    }
-    // Network retries and repeated clicks for this plan reuse one session.
-    // Hash internal identity instead of putting it in the Stripe request key.
-    const key = createHash("sha256")
-      .update(
-        `${user.id}:${Math.floor(Date.now() / 300_000)}:${JSON.stringify(params)}`,
-      )
-      .digest("hex");
-    const session = await stripe.checkout.sessions.create(params, {
-      idempotencyKey: `tdc-checkout-${key}`,
+    const outcome = await openCheckout({
+      stripe,
+      userId: user.id,
+      email: user.email,
+      plan,
+      priceId,
+      origin,
     });
-    return NextResponse.json({ url: session.url });
+    if (outcome.kind === "url") return NextResponse.json({ url: outcome.url });
+    if (outcome.kind === "busy") {
+      return NextResponse.json(
+        {
+          error:
+            "Checkout is already opening in another tab. Wait a moment, then try again.",
+          code: "checkout_in_progress",
+        },
+        { status: 409 },
+      );
+    }
+    if (outcome.kind === "subscribed") {
+      return NextResponse.json(
+        {
+          error: "Manage your existing subscription in Settings → Billing.",
+          code: "already_premium",
+        },
+        { status: 400 },
+      );
+    }
+    return NextResponse.json(
+      { error: "Finish setting up your profile before upgrading." },
+      { status: 400 },
+    );
   } catch (err) {
     console.error("[stripe/checkout]", err);
     return NextResponse.json(

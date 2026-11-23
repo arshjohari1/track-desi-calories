@@ -148,7 +148,9 @@ export default async function DashboardPage({
     // on a page the user has to navigate to.
     fetchKitchenDishes(supabase, userId, { limit: 3 }),
     fetchKitchenDishCount(supabase, userId),
-    subscription.isPremium ? null : fetchScanUsage(supabase, userId, timeZone),
+    subscription.unlimitedScans
+      ? null
+      : fetchScanUsage(supabase, userId, timeZone),
   ]);
 
   const target: number | null = profile?.daily_calorie_target ?? null;
@@ -220,7 +222,10 @@ export default async function DashboardPage({
           path. Hidden for premium, who have no daily cap. */}
       {scanUsage && (
         <div className="mb-6">
-          <ScanAllowance usage={scanUsage} />
+          <ScanAllowance
+            usage={scanUsage}
+            needsPayment={subscription.status === "past_due"}
+          />
         </div>
       )}
 

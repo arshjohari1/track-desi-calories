@@ -9,6 +9,7 @@ import {
 } from "~/lib/billing/constants";
 import { fetchSubscription } from "~/lib/billing/subscription";
 import { recentHistoryStart } from "~/lib/date";
+import { storableImage } from "~/lib/image-limits";
 import { createAdminClient } from "~/lib/supabase/admin";
 import { createClient } from "~/lib/supabase/server";
 import { getUserTimeZone } from "~/lib/timezone";
@@ -63,7 +64,7 @@ const DUPLICATE_MESSAGE =
 const saveDishSchema = z.object({
   name: z.string().min(1).max(200),
   source: z.enum(["photo", "label"]),
-  thumbUrl: z.string().max(2_000_000).nullable(),
+  thumbUrl: z.string().max(1_000_000).nullable(),
   servingSummary: z.string().max(500).nullable(),
   cuisine: z.string().max(120).nullable(),
   isSouthAsian: z.boolean(),
@@ -114,7 +115,7 @@ export async function saveDishToKitchen(
     source: d.source,
     cuisine: d.cuisine,
     is_south_asian: d.isSouthAsian,
-    thumb_url: d.thumbUrl,
+    thumb_url: storableImage(d.thumbUrl),
     serving_summary: d.servingSummary,
     calories: d.calories,
     protein: d.protein,
@@ -191,7 +192,7 @@ export async function saveMealToKitchen(
     source: "photo",
     cuisine: meal.cuisine,
     is_south_asian: meal.is_south_asian,
-    thumb_url: meal.image_url,
+    thumb_url: storableImage(meal.image_url),
     serving_summary: meal.serving_summary,
     calories: meal.calories,
     protein: meal.protein,
@@ -245,7 +246,7 @@ export async function logKitchenDish(dishId: string): Promise<KitchenResult> {
     serving_summary: dish.serving_summary,
     cuisine: dish.cuisine,
     is_south_asian: dish.is_south_asian,
-    image_url: dish.thumb_url,
+    image_url: storableImage(dish.thumb_url),
     calories: dish.calories,
     protein: dish.protein,
     carbs: dish.carbs,

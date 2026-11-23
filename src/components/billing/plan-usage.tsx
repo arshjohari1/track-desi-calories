@@ -11,7 +11,14 @@ const scanSlots = Array.from({ length: FREE_DAILY_SCANS }, (_, position) => ({
   position,
 }));
 
-export function ScanAllowance({ usage }: { usage: ScanUsage }) {
+export function ScanAllowance({
+  usage,
+  needsPayment = false,
+}: {
+  usage: ScanUsage;
+  /** A renewal failed: point to billing instead of upgrading. */
+  needsPayment?: boolean;
+}) {
   const left =
     usage.used === null ? null : Math.max(0, FREE_DAILY_SCANS - usage.used);
   const reset = usage.resetsAt
@@ -41,15 +48,15 @@ export function ScanAllowance({ usage }: { usage: ScanUsage }) {
             title={usage.timeZone}
           >
             {reset
-              ? `Resets ${reset}. Meal photos and labels share this allowance.`
+              ? `${needsPayment ? "Unlimited scans return once your payment goes through. " : ""}Resets ${reset}. Meal photos and labels share this allowance.`
               : "Please try again shortly. Manual entry is always available."}
           </p>
         </div>
         <Link
-          href="/pricing"
+          href={needsPayment ? "/settings?tab=billing" : "/pricing"}
           className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm font-semibold hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          See Premium
+          {needsPayment ? "Update payment" : "See Premium"}
         </Link>
       </div>
       {left !== null && (

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { storableImage } from "~/lib/image-limits";
 import { createClient } from "~/lib/supabase/server";
 
 export type LogMealResult = { ok: true } | { ok: false; error: string };
@@ -10,7 +11,7 @@ export type LogMealResult = { ok: true } | { ok: false; error: string };
 // is the same compressed data URL that was sent to the AI, or null if we somehow
 // lost it. Generous numeric ceilings just guard against garbage, not real meals.
 const logMealSchema = z.object({
-  image: z.string().max(12_000_000).nullable(),
+  image: z.string().max(1_000_000).nullable(),
   dishName: z.string().min(1).max(200),
   servingSummary: z.string().max(500).nullable(),
   cuisine: z.string().max(120).nullable(),
@@ -53,7 +54,7 @@ export async function logMeal(input: LogMealInput): Promise<LogMealResult> {
     serving_summary: m.servingSummary,
     cuisine: m.cuisine,
     is_south_asian: m.isSouthAsian,
-    image_url: m.image,
+    image_url: storableImage(m.image),
     calories: m.calories,
     protein: m.protein,
     carbs: m.carbs,

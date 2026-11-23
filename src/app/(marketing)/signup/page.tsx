@@ -89,6 +89,18 @@ export default async function SignupPage({
 
         <GoogleSignInButton />
 
+        <p className="text-center text-xs leading-relaxed text-muted-foreground">
+          By creating an account, you agree to our{" "}
+          <Link href="/terms" className="underline underline-offset-4">
+            Terms of Service
+          </Link>{" "}
+          and{" "}
+          <Link href="/privacy" className="underline underline-offset-4">
+            Privacy Policy
+          </Link>
+          .
+        </p>
+
         <p className="text-center text-sm text-muted-foreground">
           Already have an account?{" "}
           <Link

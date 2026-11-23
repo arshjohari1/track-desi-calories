@@ -123,6 +123,8 @@ async function setup() {
       previous.STRIPE_PRICE_MONTHLY || source.STRIPE_PRICE_MONTHLY || "",
     STRIPE_PRICE_ANNUAL:
       previous.STRIPE_PRICE_ANNUAL || source.STRIPE_PRICE_ANNUAL || "",
+    STRIPE_PREMIUM_PRODUCT:
+      previous.STRIPE_PREMIUM_PRODUCT || source.STRIPE_PREMIUM_PRODUCT || "",
     SKIP_ENV_VALIDATION: "",
   };
   assertLocal(env);
@@ -164,7 +166,9 @@ try {
     );
     console.log("Stopped commercial Supabase; local data preserved.");
   } else if (
-    ["dev", "test", "stripe", "listen", "seed", "build"].includes(command)
+    ["dev", "test", "stripe", "listen", "seed", "build", "portal"].includes(
+      command,
+    )
   ) {
     const local = await optionalEnv(envPath);
     if (!local.NEXT_PUBLIC_SUPABASE_URL)
@@ -184,12 +188,13 @@ try {
       stripe: [path.join(root, "scripts/stripe.integration.mjs")],
       listen: [path.join(root, "scripts/stripe-listen-local.mjs")],
       seed: [path.join(root, "scripts/seed-commercial.mjs")],
+      portal: [path.join(root, "scripts/stripe-portal-config.mjs")],
       build: [path.join(root, "node_modules/next/dist/bin/next"), "build"],
     };
     await run(commands[command], { env });
   } else {
     throw new Error(
-      "Usage: node scripts/commercial-local.mjs setup|dev|test|stripe|listen|seed|build|stop",
+      "Usage: node scripts/commercial-local.mjs setup|dev|test|stripe|listen|seed|build|portal|stop",
     );
   }
 } catch (error) {

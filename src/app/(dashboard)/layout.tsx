@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { GraceBanner } from "~/components/billing/grace-banner";
 import { DashboardSidebar } from "~/components/dashboard/sidebar";
 import { TimezoneSync } from "~/components/dashboard/timezone-sync";
 import { DashboardTopbar } from "~/components/dashboard/topbar";
@@ -37,7 +38,7 @@ export default async function DashboardLayout({
 
   // Read premium separately (fails safe to free) so onboarding detection never
   // depends on the billing columns existing.
-  const { isPremium } = await fetchSubscription(supabase, user.id);
+  const { isPremium, graceUntil } = await fetchSubscription(supabase, user.id);
   const timeZone = await getUserTimeZone();
   // Free users' day-picker only reaches back the recent window; premium is full.
   const since = isPremium
@@ -65,6 +66,9 @@ export default async function DashboardLayout({
           timeZone={timeZone}
           isAdmin={user.app_metadata?.role === "admin"}
         />
+        {graceUntil && (
+          <GraceBanner graceUntil={graceUntil} timeZone={timeZone} />
+        )}
         <main className="flex-1 px-4 py-6 lg:px-8">{children}</main>
       </div>
     </div>

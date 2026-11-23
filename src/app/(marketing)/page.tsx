@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 import { Comparison } from "~/components/comparison";
 import { ContactMenu } from "~/components/contact-menu";
 import { InteractiveLanding } from "~/components/interactive-landing";
@@ -30,9 +31,23 @@ function HeroScreenshot() {
   );
 }
 
-export default function Home() {
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ account?: string }>;
+}) {
+  const accountDeleted = (await searchParams).account === "deleted";
   return (
     <div className="bg-orange-50 dark:bg-orange-950/20 min-h-screen">
+      {accountDeleted && (
+        <p
+          role="status"
+          className="border-b border-border bg-card px-4 py-3 text-center text-sm"
+        >
+          Your account and data have been deleted. Thanks for using
+          TrackDesiCalories.
+        </p>
+      )}
       {/* Hero */}
       <section className="px-4 py-12 sm:px-6 sm:py-20 lg:px-16 xl:px-24">
         {/* Capped so the hero stops stretching on ultra-wide displays, where it
@@ -115,10 +130,30 @@ export default function Home() {
           <p className="text-sm text-muted-foreground">
             Everyday desi food. Thoughtful nutrition estimates.
           </p>
-          {/* Privacy and Terms were plain <span>s with nothing behind them —
-              they looked like links and did nothing, so they're gone until
-              there are real pages to point at. */}
-          <ContactMenu />
+          <nav
+            aria-label="Policies"
+            className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm text-muted-foreground"
+          >
+            <Link
+              href="/terms"
+              className="hover:text-foreground hover:underline"
+            >
+              Terms
+            </Link>
+            <Link
+              href="/privacy"
+              className="hover:text-foreground hover:underline"
+            >
+              Privacy
+            </Link>
+            <Link
+              href="/refunds"
+              className="hover:text-foreground hover:underline"
+            >
+              Refunds
+            </Link>
+            <ContactMenu />
+          </nav>
         </div>
       </footer>
     </div>

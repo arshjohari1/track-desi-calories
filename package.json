@@ -9,6 +9,7 @@
     "commercial:seed": "node scripts/commercial-local.mjs seed",
     "commercial:listen": "node scripts/commercial-local.mjs listen",
     "commercial:stop": "node scripts/commercial-local.mjs stop",
+    "commercial:portal": "node scripts/commercial-local.mjs portal",
     "build:commercial": "node scripts/commercial-local.mjs build",
     "test:billing": "node scripts/commercial-local.mjs test",
     "test:stripe": "node scripts/commercial-local.mjs stripe",

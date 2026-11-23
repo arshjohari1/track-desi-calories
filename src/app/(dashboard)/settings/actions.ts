@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
+import { DELETE_CONFIRMATION, deleteUserAccount } from "~/lib/account-deletion";
 import { calculateDailyCalorieTarget } from "~/lib/onboarding";
 import { createClient } from "~/lib/supabase/server";
 
@@ -171,4 +173,34 @@ export async function updateFullName(
   revalidatePath("/settings");
 
   return { success: true };
+}
+
+export type DeleteAccountState = { error?: string };
+
+/**
+ * Permanently delete the signed-in user's account after they type the
+ * confirmation word. Cancels any subscription first (see deleteUserAccount),
+ * then signs out and returns to the home page.
+ */
+export async function deleteAccount(
+  _prevState: DeleteAccountState,
+  formData: FormData,
+): Promise<DeleteAccountState> {
+  if (formData.get("confirmation") !== DELETE_CONFIRMATION) {
+    return { error: `Type ${DELETE_CONFIRMATION} to confirm.` };
+  }
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { error: "Your session has expired. Please sign in again." };
+  }
+
+  const result = await deleteUserAccount(user.id);
+  if (!result.ok) return { error: result.error };
+
+  // The user no longer exists; clear this browser's session cookies.
+  await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+  redirect("/?account=deleted");
 }

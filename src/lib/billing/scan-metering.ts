@@ -91,7 +91,9 @@ export async function reserveScan(
       return {
         response: NextResponse.json(
           {
-            error: `You've reached Premium's fair-use threshold. You can scan again in about ${minutes} min.`,
+            error: `You've scanned a lot this month, so Premium scans are spaced 15 minutes apart. Your next scan is ready in about ${minutes} min.`,
+            code: "fair_use_cooldown",
+            retryAfterSeconds: data.retry_after_seconds,
           },
           {
             status: 429,

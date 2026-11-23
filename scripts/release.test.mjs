@@ -149,6 +149,10 @@ test("scan reservations distinguish the free limit from a premium cooldown", asy
   });
   assert.equal(premium.response.status, 429);
   assert.equal(premium.response.headers.get("retry-after"), "45");
+  const cooldown = await premium.response.json();
+  assert.equal(cooldown.code, "fair_use_cooldown");
+  assert.equal(cooldown.retryAfterSeconds, 45);
+  assert.doesNotMatch(cooldown.error, /threshold/);
 });
 
 test("Challenge checkout refuses payments before reaching Stripe", async () => {
@@ -602,8 +606,17 @@ test("checkout confirmation requires the signed-in owner's paid session and a re
     mode: "subscription",
     status: "complete",
     payment_status: "paid",
+    customer: "cus_owner",
   };
+  const reconciled = [];
+  let stripeShowsPaid = false;
   const route = loadSource("src/app/api/stripe/status/route.ts", {
+    "~/lib/billing/reconcile": {
+      reconcileSubscription: async (_stripe, customerId, userId) => {
+        reconciled.push([customerId, userId]);
+        if (stripeShowsPaid) premium = true;
+      },
+    },
     "~/lib/supabase/server": {
       createClient: async () => ({
         auth: { getUser: async () => ({ data: { user } }) },
@@ -625,59 +638,69 @@ test("checkout confirmation requires the signed-in owner's paid session and a re
     route.GET(
       new Request("http://localhost/api/stripe/status?session_id=cs_test_123"),
     );
+  // Paid session, webhook not here yet, Stripe not settled: keep syncing.
   assert.equal((await (await check()).json()).state, "syncing");
-  premium = true;
+  assert.deepEqual(reconciled.at(-1), ["cus_owner", "owner"]);
+  // Stripe shows the paid subscription: Premium applies without the webhook.
+  stripeShowsPaid = true;
   const active = await check();
   assert.equal((await active.json()).state, "active");
   assert.equal(active.headers.get("cache-control"), "private, no-store");
+  const calls = reconciled.length;
+  assert.equal((await (await check()).json()).state, "active");
+  assert.equal(reconciled.length, calls, "no reread once Premium is active");
+  premium = false;
+  stripeShowsPaid = false;
   session = { ...session, status: "open", payment_status: "unpaid" };
   assert.equal((await (await check()).json()).state, "pending");
+  assert.equal(
+    reconciled.length,
+    calls,
+    "unpaid sessions never trigger a reread",
+  );
   session = { ...session, client_reference_id: "someone-else" };
   assert.equal((await check()).status, 404);
   user = null;
   assert.equal((await check()).status, 401);
 });
 
-test("checkout validates the plan and reuses the request key on repeated submissions", async () => {
-  const requests = [];
-  const route = loadSource(
-    "src/app/api/stripe/checkout/route.ts",
-    {
-      "~/env": {
-        env: {
-          CHALLENGE_EDITION: "false",
-          STRIPE_WEBHOOK_SECRET: "local",
-          SUPABASE_SERVICE_ROLE_KEY: "local",
-        },
-      },
-      "~/lib/supabase/server": {
-        createClient: async () => ({
-          auth: {
-            getUser: async () => ({
-              data: { user: { id: "owner", email: "test@example.com" } },
-            }),
-          },
-        }),
-      },
-      "~/lib/billing/subscription": {
-        fetchSubscription: async () => ({ isPremium: false, status: null }),
-      },
-      "~/lib/stripe": {
-        getStripe: () => ({
-          checkout: {
-            sessions: {
-              create: async (params, options) => {
-                requests.push({ params, options });
-                return { url: "https://checkout.stripe.com/test" };
-              },
-            },
-          },
-        }),
-        priceIdForPlan: (plan) => `price_${plan}`,
+test("checkout validates the plan and maps every checkout outcome", async () => {
+  const calls = [];
+  let outcome = {
+    kind: "url",
+    url: "https://checkout.stripe.com/c/pay/cs_test_1",
+  };
+  const route = loadSource("src/app/api/stripe/checkout/route.ts", {
+    "~/env": {
+      env: {
+        CHALLENGE_EDITION: "false",
+        STRIPE_WEBHOOK_SECRET: "local",
+        SUPABASE_SERVICE_ROLE_KEY: "local",
       },
     },
-    { Date: { now: () => 1_000_000 } },
-  );
+    "~/lib/supabase/server": {
+      createClient: async () => ({
+        auth: {
+          getUser: async () => ({
+            data: { user: { id: "owner", email: "test@example.com" } },
+          }),
+        },
+      }),
+    },
+    "~/lib/billing/subscription": {
+      fetchSubscription: async () => ({ isPremium: false, status: null }),
+    },
+    "~/lib/billing/checkout": {
+      openCheckout: async (args) => {
+        calls.push(args);
+        return outcome;
+      },
+    },
+    "~/lib/stripe": {
+      getStripe: () => ({}),
+      priceIdForPlan: (plan) => `price_${plan}`,
+    },
+  });
   const post = (plan) =>
     route.POST(
       new Request("http://localhost/api/stripe/checkout", {
@@ -686,18 +709,191 @@ test("checkout validates the plan and reuses the request key on repeated submiss
       }),
     );
   assert.equal((await post("invalid")).status, 400);
-  assert.equal(requests.length, 0);
-  assert.equal((await post("annual")).status, 200);
-  assert.equal((await post("annual")).status, 200);
-  assert.equal(
-    requests[0].options.idempotencyKey,
-    requests[1].options.idempotencyKey,
-  );
-  assert.ok(!requests[0].options.idempotencyKey.includes("owner"));
+  assert.equal(calls.length, 0);
+  const ok = await post("monthly");
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).url, outcome.url);
+  assert.equal(calls[0].plan, "monthly");
+  assert.equal(calls[0].priceId, "price_monthly");
+  assert.equal(calls[0].origin, "http://localhost");
+  outcome = { kind: "busy" };
+  const busy = await post("annual");
+  assert.equal(busy.status, 409);
+  assert.equal((await busy.json()).code, "checkout_in_progress");
+  outcome = { kind: "subscribed" };
+  const subscribed = await post("annual");
+  assert.equal(subscribed.status, 400);
+  assert.equal((await subscribed.json()).code, "already_premium");
+  outcome = { kind: "no_profile" };
+  assert.equal((await post("annual")).status, 400);
+});
+
+function checkoutHarness() {
+  const state = {
+    lease: null,
+    recorded: { session_id: null, plan: null },
+    customerId: null,
+    sessions: new Map(),
+    subscriptions: [],
+    customers: 0,
+    loseLease: false,
+  };
+  const admin = {
+    rpc: async (name, args) => {
+      if (name === "claim_checkout_lease") {
+        if (state.lease) return { data: [], error: null };
+        state.lease = args.p_token;
+        return { data: [{ ...state.recorded }], error: null };
+      }
+      if (state.loseLease || state.lease !== args.p_token)
+        return { data: false, error: null };
+      state.lease = null;
+      if (args.p_session_id)
+        state.recorded = { session_id: args.p_session_id, plan: args.p_plan };
+      return { data: true, error: null };
+    },
+    from: () => {
+      let update;
+      const query = {
+        select: () => query,
+        eq: () => query,
+        is: () => query,
+        update: (values) => {
+          update = values;
+          return query;
+        },
+        maybeSingle: async () => {
+          if (update) state.customerId = update.stripe_customer_id;
+          return {
+            data: { stripe_customer_id: state.customerId },
+            error: null,
+          };
+        },
+      };
+      return query;
+    },
+  };
+  const stripe = {
+    customers: { create: async () => ({ id: `cus_${++state.customers}` }) },
+    subscriptions: {
+      list: async function* () {
+        yield* state.subscriptions;
+      },
+    },
+    checkout: {
+      sessions: {
+        list: async function* ({ customer, status }) {
+          for (const session of state.sessions.values())
+            if (session.customer === customer && session.status === status)
+              yield session;
+        },
+        retrieve: async (id) => state.sessions.get(id),
+        expire: async (id) => {
+          const session = state.sessions.get(id);
+          if (session.status !== "open") throw new Error("not expirable");
+          session.status = "expired";
+          return session;
+        },
+        create: async (params, options) => {
+          const id = `cs_test_${state.sessions.size + 1}`;
+          const session = {
+            id,
+            status: "open",
+            customer: params.customer,
+            url: `https://checkout.stripe.com/c/pay/${id}`,
+            expires_at: params.expires_at,
+            params,
+            options,
+          };
+          state.sessions.set(id, session);
+          return session;
+        },
+      },
+    },
+  };
+  const { openCheckout } = loadSource("src/lib/billing/checkout.ts", {
+    "~/lib/supabase/admin": { createAdminClient: () => admin },
+    "~/lib/stripe": { stripeCustomerExists: async () => true },
+  });
+  const open = (plan) =>
+    openCheckout({
+      stripe,
+      userId: "owner",
+      email: "test@example.com",
+      plan,
+      priceId: `price_${plan}`,
+      origin: "http://localhost:3100",
+    });
+  const payable = () =>
+    [...state.sessions.values()].filter((s) => s.status === "open");
+  return { state, open, payable };
+}
+
+test("checkout links one customer and never leaves two payable sessions", async () => {
+  const { state, open, payable } = checkoutHarness();
+  const first = await open("monthly");
+  assert.equal(first.kind, "url");
+  assert.equal(state.customers, 1);
+  assert.equal(state.customerId, "cus_1");
+  const [session] = payable();
+  assert.equal(session.params.customer, "cus_1");
+  assert.equal(session.params.customer_email, undefined);
+  assert.equal(session.params.client_reference_id, "owner");
   assert.ok(
-    requests[0].params.success_url.includes("session_id={CHECKOUT_SESSION_ID}"),
+    session.params.success_url.includes("session_id={CHECKOUT_SESSION_ID}"),
   );
-  assert.ok(requests[0].params.cancel_url.endsWith("checkout=canceled"));
+  assert.ok(session.params.cancel_url.endsWith("checkout=canceled"));
+  const lifetime = session.params.expires_at - Date.now() / 1000;
+  assert.ok(lifetime > 30 * 60 && lifetime <= 31 * 60, `lifetime ${lifetime}`);
+  assert.ok(!session.options.idempotencyKey.includes("owner"));
+
+  // Another tab, same plan: the same session comes back; nothing new is created.
+  assert.deepEqual(await open("monthly"), first);
+  assert.equal(state.sessions.size, 1);
+
+  // Another tab, other plan: the earlier session closes before a new one opens.
+  const annual = await open("annual");
+  assert.notEqual(annual.url, first.url);
+  assert.deepEqual(
+    payable().map((s) => s.params.line_items[0].price),
+    ["price_annual"],
+  );
+  assert.equal(state.customers, 1);
+});
+
+test("checkout refuses while another request holds the lease or Stripe has a subscription", async () => {
+  const { state, open, payable } = checkoutHarness();
+  state.lease = "other-request";
+  assert.equal((await open("monthly")).kind, "busy");
+  assert.equal(state.sessions.size, 0);
+  state.lease = null;
+
+  await open("monthly");
+  // The profile still says Free (delayed webhook), but Stripe has the subscription.
+  state.subscriptions = [{ id: "sub_1", status: "active" }];
+  assert.equal((await open("annual")).kind, "subscribed");
+  assert.equal((await open("monthly")).kind, "subscribed");
+  assert.equal(payable().length, 0);
+  for (const status of [
+    "past_due",
+    "unpaid",
+    "incomplete",
+    "trialing",
+    "paused",
+  ]) {
+    state.subscriptions = [{ id: "sub_1", status }];
+    assert.equal((await open("monthly")).kind, "subscribed", status);
+  }
+  state.subscriptions = [{ id: "sub_1", status: "canceled" }];
+  assert.equal((await open("monthly")).kind, "url");
+});
+
+test("checkout never hands out a session created after its lease was taken over", async () => {
+  const { state, open, payable } = checkoutHarness();
+  state.loseLease = true;
+  assert.equal((await open("annual")).kind, "busy");
+  assert.equal(state.sessions.size, 1);
+  assert.equal(payable().length, 0);
 });
 
 test("billing return origins preserve the browser host behind a proxy and reject cross-origin requests", () => {
@@ -725,5 +921,186 @@ test("billing return origins preserve the browser host behind a proxy and reject
       }),
     ),
     null,
+  );
+});
+
+test("only size-limited image data URLs are stored", () => {
+  const { storableImage, MAX_STORED_IMAGE_LENGTH } = loadSource(
+    "src/lib/image-limits.ts",
+  );
+  const photo = (length, type = "jpeg") =>
+    `data:image/${type};base64,${"A".repeat(length - 19 - type.length)}`;
+  assert.equal(photo(30_000).length, 30_000);
+  assert.equal(storableImage(photo(30_000)), photo(30_000));
+  assert.equal(
+    storableImage(photo(MAX_STORED_IMAGE_LENGTH)),
+    photo(MAX_STORED_IMAGE_LENGTH),
+  );
+  assert.equal(storableImage(photo(MAX_STORED_IMAGE_LENGTH + 1)), null);
+  assert.equal(storableImage(photo(5_000, "png")), photo(5_000, "png"));
+  assert.equal(storableImage(photo(5_000, "svg+xml")), null);
+  assert.equal(storableImage("https://example.com/a.jpg"), null);
+  assert.equal(storableImage(null), null);
+  assert.equal(storableImage(undefined), null);
+});
+
+test("Premium is matched by product and billing interval, with price ids as fallback", () => {
+  const load = (env) =>
+    loadSource("src/lib/stripe.ts", {
+      "~/env": { env },
+      stripe: function Stripe() {},
+    });
+  const sub = (price) => ({ items: { data: [{ price }] } });
+  const { planFromSubscription } = load({
+    STRIPE_PREMIUM_PRODUCT: "prod_premium",
+    STRIPE_PRICE_MONTHLY: "price_m",
+    STRIPE_PRICE_ANNUAL: "price_a",
+  });
+  // A replaced/grandfathered price on the Premium product still maps.
+  assert.equal(
+    planFromSubscription(
+      sub({
+        id: "price_old",
+        product: "prod_premium",
+        recurring: { interval: "year" },
+      }),
+    ),
+    "annual",
+  );
+  assert.equal(
+    planFromSubscription(
+      sub({
+        id: "price_old2",
+        product: { id: "prod_premium" },
+        recurring: { interval: "month" },
+      }),
+    ),
+    "monthly",
+  );
+  assert.equal(
+    planFromSubscription(
+      sub({
+        id: "price_x",
+        product: "prod_other",
+        recurring: { interval: "month" },
+      }),
+    ),
+    null,
+  );
+  const fallback = load({ STRIPE_PRICE_MONTHLY: "price_m" });
+  assert.equal(
+    fallback.planFromSubscription(
+      sub({
+        id: "price_m",
+        product: "prod_any",
+        recurring: { interval: "month" },
+      }),
+    ),
+    "monthly",
+  );
+  assert.equal(
+    fallback.planFromSubscription(
+      sub({
+        id: "price_new",
+        product: "prod_any",
+        recurring: { interval: "month" },
+      }),
+    ),
+    null,
+  );
+});
+
+test("a failed renewal keeps Premium features for the grace window only", () => {
+  const { subscriptionAccess } = loadSource("src/lib/billing/reconcile.ts", {
+    "~/lib/stripe": {},
+    "~/lib/supabase/admin": {},
+  });
+  const day = 86_400;
+  const created = 1_800_000_000;
+  const now = (days) => (created + days * day) * 1000;
+  const renewal = {
+    billing_reason: "subscription_cycle",
+    status: "open",
+    created,
+  };
+  const pastDue = { status: "past_due", latest_invoice: renewal };
+  const inGrace = subscriptionAccess(pastDue, now(6.9));
+  assert.equal(inGrace.premium, true);
+  assert.equal(Date.parse(inGrace.graceUntil), now(7));
+  assert.equal(subscriptionAccess(pastDue, now(7.1)).premium, false);
+  // A failed first payment never grants anything.
+  assert.equal(
+    subscriptionAccess(
+      {
+        status: "past_due",
+        latest_invoice: {
+          billing_reason: "subscription_create",
+          status: "open",
+          created,
+        },
+      },
+      now(0),
+    ).premium,
+    false,
+  );
+  assert.deepEqual(
+    { ...subscriptionAccess({ status: "active", latest_invoice: renewal }) },
+    { premium: true, graceUntil: null },
+  );
+  for (const status of ["unpaid", "canceled", "incomplete_expired"])
+    assert.equal(
+      subscriptionAccess({ status, latest_invoice: renewal }).premium,
+      false,
+    );
+});
+
+test("grace period keeps Premium features but not unlimited scans, and ends at read time", async () => {
+  const { fetchSubscription } = subscription(false);
+  const read = (row) =>
+    fetchSubscription(
+      {
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: row, error: null }),
+            }),
+          }),
+        }),
+      },
+      "user",
+    );
+  const future = new Date(Date.now() + 3_600_000).toISOString();
+  const past = new Date(Date.now() - 1000).toISOString();
+  const grace = await read({
+    is_premium: true,
+    subscription_status: "past_due",
+    grace_until: future,
+  });
+  assert.equal(grace.isPremium, true);
+  assert.equal(grace.inGracePeriod, true);
+  assert.equal(grace.unlimitedScans, false);
+  assert.equal(grace.graceUntil, future);
+  const expired = await read({
+    is_premium: true,
+    subscription_status: "past_due",
+    grace_until: past,
+  });
+  assert.equal(expired.isPremium, false);
+  assert.equal(expired.inGracePeriod, false);
+  const active = await read({
+    is_premium: true,
+    subscription_status: "active",
+    grace_until: null,
+  });
+  assert.equal(active.isPremium, true);
+  assert.equal(active.unlimitedScans, true);
+  assert.equal(active.inGracePeriod, false);
+});
+
+test("legal pages stay marked as drafts until their effective date and law are set", () => {
+  const site = loadSource("src/lib/site.ts");
+  assert.equal(
+    site.LEGAL_IS_DRAFT,
+    site.LEGAL.effectiveDate === null || site.LEGAL.governingState === null,
   );
 });

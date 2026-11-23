@@ -1,11 +1,16 @@
 import { NextResponse } from "next/server";
+import { reconcileSubscription } from "~/lib/billing/reconcile";
 import { fetchSubscription } from "~/lib/billing/subscription";
 import { getStripe } from "~/lib/stripe";
 import { createClient } from "~/lib/supabase/server";
 
 export const runtime = "nodejs";
 
-/** Read-only confirmation: a return URL can never grant access. */
+/**
+ * Confirm a checkout for its signed-in owner. A return URL never grants access
+ * by itself: a paid session only triggers a reread of Stripe's subscription
+ * state, exactly what the webhook would apply.
+ */
 export async function GET(req: Request) {
   const supabase = await createClient();
   const {
@@ -41,9 +46,19 @@ export async function GET(req: Request) {
         { status: 404, headers },
       );
     }
-    const subscription = await fetchSubscription(supabase, user.id);
     const paid =
       session.status === "complete" && session.payment_status !== "unpaid";
+    let subscription = await fetchSubscription(supabase, user.id);
+    const customerId =
+      typeof session.customer === "string"
+        ? session.customer
+        : session.customer?.id;
+    if (paid && !subscription.isPremium && customerId) {
+      // Don't wait for the webhook: apply Stripe's current state now. This
+      // reads subscriptions from Stripe; the session only identifies the owner.
+      await reconcileSubscription(stripe, customerId, user.id);
+      subscription = await fetchSubscription(supabase, user.id);
+    }
     const state =
       paid && subscription.isPremium && !subscription.isChallengeEdition
         ? "active"

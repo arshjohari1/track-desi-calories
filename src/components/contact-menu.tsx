@@ -2,7 +2,8 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 
-const EMAIL = "arshjohari1@gmail.com";
+import { CONTACT_EMAIL as EMAIL } from "~/lib/site";
+
 const PHONE_DISPLAY = "+1-858-305-7762";
 const PHONE_HREF = "tel:+18583057762";
 

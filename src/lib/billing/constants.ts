@@ -22,6 +22,13 @@ export const FREE_HISTORY_DAYS = 14;
  */
 export const PREMIUM_FAIR_USE_SCANS_PER_MONTH = 300;
 
+/**
+ * After a failed renewal, Premium features stay on for this many days while
+ * Stripe retries the card. AI scans fall back to the free allowance meanwhile.
+ * Match Stripe's retry window (Billing → Revenue recovery) to this.
+ */
+export const PAYMENT_GRACE_DAYS = 7;
+
 export type PlanId = "monthly" | "annual";
 
 /** Display metadata for the two paid billing periods. */

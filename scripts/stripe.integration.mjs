@@ -31,6 +31,7 @@ let activeClient;
 const users = [];
 const clocks = [];
 const sessions = [];
+const checkoutCustomers = [];
 const load = sourceLoader({
   "~/env": { env },
   "~/lib/supabase/server": { createClient: async () => activeClient },
@@ -133,10 +134,10 @@ try {
         onboarding_completed: true,
       }),
     );
-    const request = () =>
+    const request = (requested = plan) =>
       new Request("http://127.0.0.1:3100/api/stripe/checkout", {
         method: "POST",
-        body: JSON.stringify({ plan }),
+        body: JSON.stringify({ plan: requested }),
         headers: { "Content-Type": "application/json" },
       });
     const response = await checkout.POST(request());
@@ -158,9 +159,59 @@ try {
     );
     const lines = await stripe.checkout.sessions.listLineItems(sessionId);
     assert.equal(lines.data[0].price.id, priceId);
-    await stripe.checkout.sessions.expire(sessionId);
     console.log(
       `PASS ${plan}: real Managed Payments Checkout session uses the correct test price and local return URL`,
+    );
+
+    // One customer per user, and never two payable sessions across tabs.
+    assert.match(session.customer ?? "", /^cus_/);
+    checkoutCustomers.push(session.customer);
+    const linked = check(
+      await admin
+        .from("profiles")
+        .select("stripe_customer_id")
+        .eq("id", user.id)
+        .single(),
+    );
+    assert.equal(linked.stripe_customer_id, session.customer);
+    assert.ok(session.expires_at - session.created <= 31 * 60);
+    const openSessions = async () => {
+      const ids = [];
+      for await (const open of stripe.checkout.sessions.list({
+        customer: session.customer,
+        status: "open",
+      }))
+        ids.push(open.id);
+      return ids;
+    };
+    const otherPlan = plan === "monthly" ? "annual" : "monthly";
+    const tabs = await Promise.all(
+      [plan, otherPlan, plan, otherPlan].map(async (requested) => {
+        const tab = await checkout.POST(request(requested));
+        const result = await tab.json();
+        if (result.url)
+          sessions.push(new URL(result.url).pathname.split("/").at(-1));
+        return tab.status;
+      }),
+    );
+    assert.ok(
+      tabs.every((status) => status === 200 || status === 409),
+      String(tabs),
+    );
+    assert.equal((await openSessions()).length, 1, "concurrent tabs");
+    const switched = await (await checkout.POST(request(otherPlan))).json();
+    const switchedId = new URL(switched.url).pathname.split("/").at(-1);
+    sessions.push(switchedId);
+    assert.deepEqual(await openSessions(), [switchedId]);
+    assert.equal(
+      (await stripe.checkout.sessions.retrieve(sessionId)).status,
+      "expired",
+    );
+    const again = await (await checkout.POST(request(otherPlan))).json();
+    assert.equal(again.url, switched.url);
+    await stripe.checkout.sessions.expire(switchedId);
+    console.log(
+      `PASS ${plan}: one Stripe customer; concurrent tabs and plan switches leave exactly one payable session (${tabs.join("/")})`,
     );
 
     const clock = await stripe.testHelpers.testClocks.create({
@@ -225,10 +276,42 @@ try {
       sub = await renew(clock.id, sub);
       assert.equal(sub.status, "past_due");
       await deliver("invoice.payment_failed", sub.latest_invoice);
+      // Grace period: Premium features stay for 7 days after the renewal
+      // invoice, AI scans drop to the free allowance, and checkout stays shut.
+      const grace = await fetchSubscription(activeClient, user.id);
+      assert.equal(grace.isPremium, true);
+      assert.equal(grace.inGracePeriod, true);
+      assert.equal(grace.unlimitedScans, false);
       assert.equal(
-        (await fetchSubscription(activeClient, user.id)).isPremium,
-        false,
+        Date.parse(grace.graceUntil),
+        (sub.latest_invoice.created + 7 * 86_400) * 1000,
       );
+      const scan = () =>
+        admin
+          .rpc("reserve_scan", {
+            p_user_id: user.id,
+            p_type: "label",
+            p_time_zone: "UTC",
+            p_image_digest: null,
+            p_challenge: false,
+            p_free_limit: 2,
+            p_fair_use_limit: 300,
+          })
+          .single();
+      const scans = [];
+      for (let i = 0; i < 3; i++) scans.push(check(await scan()).event_id);
+      assert.equal(scans.filter(Boolean).length, 2, "free allowance in grace");
+      assert.equal((await checkout.POST(request())).status, 400);
+      // Grace ends on schedule at read time, even if no webhook arrives.
+      check(
+        await admin
+          .from("profiles")
+          .update({ grace_until: new Date(Date.now() - 1000).toISOString() })
+          .eq("id", user.id),
+      );
+      const ended = await fetchSubscription(activeClient, user.id);
+      assert.equal(ended.isPremium, false);
+      assert.equal(ended.inGracePeriod, false);
       await stripe.subscriptions.update(sub.id, {
         default_payment_method: card.id,
       });
@@ -242,7 +325,51 @@ try {
         true,
       );
       console.log(
-        "PASS failed renewal and recovery: Free access on failure, Premium restored after successful payment",
+        "PASS failed renewal: 7-day grace keeps Premium features with free scan allowance, grace expires on time, payment restores Premium",
+      );
+    }
+
+    if (plan === "annual") {
+      // The portal schedules yearly -> monthly for the end of the paid year.
+      let schedule = await stripe.subscriptionSchedules.create({
+        from_subscription: sub.id,
+      });
+      const year = schedule.phases[0];
+      schedule = await stripe.subscriptionSchedules.update(schedule.id, {
+        end_behavior: "release",
+        phases: [
+          {
+            items: [{ price: env.STRIPE_PRICE_ANNUAL, quantity: 1 }],
+            start_date: year.start_date,
+            end_date: year.end_date,
+          },
+          {
+            items: [{ price: env.STRIPE_PRICE_MONTHLY, quantity: 1 }],
+            duration: { interval: "month", interval_count: 1 },
+          },
+        ],
+      });
+      await deliver(
+        "customer.subscription.updated",
+        await stripe.subscriptions.retrieve(sub.id),
+      );
+      let pending = await fetchSubscription(activeClient, user.id);
+      assert.equal(pending.plan, "annual");
+      assert.equal(pending.isPremium, true);
+      assert.equal(pending.scheduledPlan, "monthly");
+      assert.equal(Date.parse(pending.scheduledChangeAt), year.end_date * 1000);
+      // Undoing the switch in the portal releases the schedule.
+      await stripe.subscriptionSchedules.release(schedule.id);
+      await deliver("subscription_schedule.released", {
+        ...schedule,
+        status: "released",
+      });
+      pending = await fetchSubscription(activeClient, user.id);
+      assert.equal(pending.scheduledPlan, null);
+      assert.equal(pending.scheduledChangeAt, null);
+      sub = await stripe.subscriptions.retrieve(sub.id);
+      console.log(
+        "PASS annual: a scheduled switch to monthly shows in the app until it's undone",
       );
     }
 
@@ -266,6 +393,75 @@ try {
       `PASS ${plan}: cancellation keeps paid access until period end; late/duplicate events cannot restore it`,
     );
   }
+
+  {
+    // Deleting an account stops billing first, then removes the user.
+    const deletion = load("src/lib/account-deletion.ts");
+    const email = `stripe-delete-${randomUUID()}@example.com`;
+    const password = randomUUID();
+    const { user } = check(
+      await admin.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+      }),
+    );
+    users.push(user.id);
+    activeClient = createClient(
+      env.NEXT_PUBLIC_SUPABASE_URL,
+      env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+      options,
+    );
+    check(await activeClient.auth.signInWithPassword({ email, password }));
+    check(
+      await activeClient.from("profiles").insert({
+        id: user.id,
+        goal: "maintain",
+        sex: "female",
+        age: 25,
+        height_cm: 165,
+        weight_kg: 60,
+        activity_level: "moderate",
+        onboarding_completed: true,
+      }),
+    );
+    const customer = await stripe.customers.create({
+      email,
+      metadata: { userId: user.id, tdc_local_rehearsal: "true" },
+    });
+    const card = await stripe.paymentMethods.attach("pm_card_visa", {
+      customer: customer.id,
+    });
+    const sub = await stripe.subscriptions.create({
+      customer: customer.id,
+      items: [{ price: env.STRIPE_PRICE_MONTHLY }],
+      default_payment_method: card.id,
+      metadata: { userId: user.id },
+      payment_behavior: "error_if_incomplete",
+      expand: ["latest_invoice"],
+    });
+    await deliver("customer.subscription.created", sub);
+    assert.equal(
+      (await fetchSubscription(activeClient, user.id)).isPremium,
+      true,
+    );
+
+    assert.equal((await deletion.deleteUserAccount(user.id)).ok, true);
+    users.splice(users.indexOf(user.id), 1);
+    assert.equal((await stripe.customers.retrieve(customer.id)).deleted, true);
+    const ended = await stripe.subscriptions.retrieve(sub.id);
+    assert.equal(ended.status, "canceled");
+    assert.equal(
+      (await admin.auth.admin.getUserById(user.id)).data.user ?? null,
+      null,
+    );
+    // Stripe's cancellation event for the deleted user is accepted (200),
+    // so Stripe doesn't retry it for days.
+    await deliver("customer.subscription.deleted", ended);
+    console.log(
+      "PASS account deletion: subscription cancelled immediately, customer deleted, user removed, late webhook accepted",
+    );
+  }
   console.log(
     "Stripe test-mode API and localhost webhook rehearsal passed. Hosted Checkout form completion is still a separate browser check.",
   );
@@ -275,8 +471,9 @@ try {
     if (session.status === "open") await stripe.checkout.sessions.expire(id);
   }
   for (const id of clocks) await stripe.testHelpers.testClocks.del(id);
+  for (const id of checkoutCustomers) await stripe.customers.del(id);
   for (const id of users) check(await admin.auth.admin.deleteUser(id));
   console.log(
-    "Removed this rehearsal's disposable local users and Stripe test-clock customers/subscriptions.",
+    "Removed this rehearsal's disposable local users, checkout customers, and Stripe test-clock customers/subscriptions.",
   );
 }

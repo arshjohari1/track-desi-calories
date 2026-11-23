@@ -38,12 +38,12 @@ export default async function SettingsPage({
 
   const subscription = await fetchSubscription(supabase, user.id);
   const timeZone = await getUserTimeZone();
-  const [scanUsage, kitchenCount] = subscription.isPremium
-    ? [null, 0]
-    : await Promise.all([
-        fetchScanUsage(supabase, user.id, timeZone),
-        fetchKitchenDishCount(supabase, user.id),
-      ]);
+  const [scanUsage, kitchenCount] = await Promise.all([
+    subscription.unlimitedScans
+      ? null
+      : fetchScanUsage(supabase, user.id, timeZone),
+    subscription.isPremium ? 0 : fetchKitchenDishCount(supabase, user.id),
+  ]);
   const { tab } = await searchParams;
   const initialTab =
     tab === "billing" ? "billing" : tab === "profile" ? "profile" : "account";
@@ -79,10 +79,14 @@ export default async function SettingsPage({
       billing={{
         isChallengeEdition: subscription.isChallengeEdition,
         isPremium: subscription.isPremium,
+        inGracePeriod: subscription.inGracePeriod,
+        graceUntil: subscription.graceUntil,
         plan: subscription.plan,
         status: subscription.status,
         currentPeriodEnd: subscription.currentPeriodEnd,
         cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+        scheduledPlan: subscription.scheduledPlan,
+        scheduledChangeAt: subscription.scheduledChangeAt,
         hasBillingAccount: Boolean(subscription.stripeCustomerId),
         timeZone,
         scanUsage,
