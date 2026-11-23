@@ -25,7 +25,9 @@ export default async function AdminPage() {
     // Width and spacing match the other dashboard pages; the surrounding
     // layout already supplies the page padding.
     <div className="mx-auto max-w-4xl">
-      <h1 className="mb-6 text-2xl font-bold tracking-tight">Admin — Users</h1>
+      <h1 className="mb-6 text-3xl font-medium tracking-[-0.035em] sm:text-4xl">
+        Admin — Users
+      </h1>
 
       {error && (
         <p className="mb-4 text-sm text-red-500">

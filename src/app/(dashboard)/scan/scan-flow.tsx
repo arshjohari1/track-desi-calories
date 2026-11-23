@@ -13,6 +13,7 @@ import {
 import { SaveToKitchenButton } from "~/components/dashboard/save-to-kitchen-button";
 import { ScanCooldownCard } from "~/components/dashboard/scan-cooldown-card";
 import { ScanLimitCard } from "~/components/dashboard/scan-limit-card";
+import { dropZoneClass, Viewfinder } from "~/components/dashboard/viewfinder";
 import type { FoodAnalysis, FoodMacros } from "~/lib/ai/food";
 import {
   dataUrlToThumbnail,
@@ -259,16 +260,9 @@ export function ScanFlow({
           }}
           onDragLeave={() => setDragActive(false)}
           onDrop={onDrop}
-          className={cn(
-            "flex w-full flex-col items-center justify-center gap-4 rounded-xl border-2 border-dashed bg-card px-6 py-16 text-center transition-colors",
-            dragActive
-              ? "border-orange-600 bg-orange-600/5"
-              : "border-border hover:border-orange-600/60 hover:bg-muted/40",
-          )}
+          className={dropZoneClass(dragActive)}
         >
-          <span className="flex size-14 items-center justify-center rounded-full bg-orange-600/10 text-orange-600">
-            <ScanIcon className="size-7" />
-          </span>
+          <Viewfinder icon={ScanIcon} active={dragActive} />
           <div>
             <p className="font-semibold">Upload a photo of your meal</p>
             <p className="mt-1 max-w-sm text-sm text-muted-foreground">

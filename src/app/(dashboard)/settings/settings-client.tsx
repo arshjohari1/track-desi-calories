@@ -166,7 +166,9 @@ export function SettingsClient({
   return (
     <div className="mx-auto max-w-5xl">
       <div className="mb-8">
-        <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
+        <h1 className="text-3xl font-medium tracking-[-0.035em] sm:text-4xl">
+          Settings
+        </h1>
         <p className="mt-1 text-muted-foreground">
           Manage your account and profile.
         </p>

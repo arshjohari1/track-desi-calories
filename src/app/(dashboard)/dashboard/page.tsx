@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { LogDishButton } from "~/app/(dashboard)/kitchen/log-dish-button";
 import { CheckoutReturn } from "~/components/billing/checkout-return";
 import { ScanAllowance } from "~/components/billing/plan-usage";
+import { CalorieRing } from "~/components/dashboard/calorie-ring";
 import {
   KitchenIcon,
   LogsIcon,
@@ -10,6 +11,7 @@ import {
   UploadIcon,
 } from "~/components/dashboard/icons";
 import { MealRow } from "~/components/dashboard/meal-row";
+import { CountUp } from "~/components/motion/count-up";
 import {
   FREE_HISTORY_DAYS,
   FREE_KITCHEN_DISHES,
@@ -42,22 +44,48 @@ function Card({
   children: React.ReactNode;
 }) {
   return (
-    <div
-      className={cn(
-        "rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5",
-        className,
-      )}
-    >
+    <div className={cn("surface rounded-2xl p-4 sm:p-6", className)}>
       {children}
     </div>
   );
 }
 
-function MacroStat({ label, value }: { label: string; value: number }) {
+/** One macro tile. Each nutrient keeps its own spice colour app-wide, and the
+ *  bar shows it relative to the day's largest macro. */
+function MacroStat({
+  label,
+  value,
+  max,
+  color,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  color: string;
+}) {
+  const share = max > 0 ? Math.max(0.04, value / max) : 0;
   return (
-    <div className="rounded-lg border border-border bg-muted/30 px-3 py-3 text-center">
-      <p className="text-xl font-bold tracking-tight">{Math.round(value)}g</p>
-      <p className="mt-0.5 text-xs text-muted-foreground">{label}</p>
+    <div className="group relative overflow-hidden rounded-xl border border-border bg-background/60 px-3.5 py-3.5 transition-colors hover:border-foreground/20">
+      <div className="flex items-center gap-1.5">
+        <span className="size-2 rounded-full" style={{ background: color }} />
+        <p className="text-xs text-muted-foreground">{label}</p>
+      </div>
+      <p className="mt-2 text-2xl font-semibold tracking-tight">
+        <CountUp to={Math.round(value)} duration={1.4} />
+        <span className="ml-0.5 text-sm font-medium text-muted-foreground">
+          g
+        </span>
+      </p>
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-foreground/[0.06]">
+        <div
+          className="h-full origin-left rounded-full"
+          style={{
+            width: `${share * 100}%`,
+            background: color,
+            animation: "bar-grow 1.4s cubic-bezier(0.16,1,0.3,1) both",
+          }}
+        />
+      </div>
     </div>
   );
 }
@@ -82,7 +110,7 @@ function EmptyState({
         className,
       )}
     >
-      <span className="flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
+      <span className="flex size-12 items-center justify-center rounded-2xl border border-dashed border-border bg-background/60 text-muted-foreground">
         <Icon className="size-5" />
       </span>
       <p className="text-sm font-medium">{title}</p>
@@ -122,6 +150,13 @@ export default async function DashboardPage({
   const dayEnd = endOfDay(timeZone, selectedDay);
   const isToday = selectedDay.getTime() === today.getTime();
   const dayLabel = formatDayLabel(selectedDay, timeZone);
+  // Always the calendar date, even for "Today", for the header eyebrow.
+  const fullDate = selectedDay.toLocaleDateString("en-US", {
+    timeZone,
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
   // Display name from Auth user_metadata; greet with just the first name.
   const fullName =
     typeof user?.user_metadata?.full_name === "string"
@@ -156,6 +191,13 @@ export default async function DashboardPage({
   const target: number | null = profile?.daily_calorie_target ?? null;
   const consumed = Math.round(sumCalories(dayMeals));
   const macros = sumMacros(dayMeals);
+  const macroMax = Math.max(
+    macros.protein,
+    macros.carbs,
+    macros.fat,
+    macros.fiber,
+    macros.sugar,
+  );
   const remaining = target !== null ? target - consumed : null;
   const goalLabel = GOALS.find((g) => g.value === profile?.goal)?.label ?? null;
 
@@ -180,15 +222,28 @@ export default async function DashboardPage({
           : (remaining ?? 0).toLocaleString();
 
   return (
-    <div className="mx-auto max-w-7xl">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        {firstName ? (
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-            Hey, {firstName}!
+    <div className="stagger-in mx-auto max-w-7xl">
+      <div className="mb-8 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="eyebrow">{fullDate}</p>
+          <h1 className="mt-2 text-3xl font-medium tracking-[-0.035em] sm:text-4xl">
+            {firstName ? (
+              <>
+                Hey,{" "}
+                <span className="font-display text-orange-600 dark:text-orange-400">
+                  {firstName}
+                </span>
+              </>
+            ) : (
+              <>
+                Your{" "}
+                <span className="font-display text-orange-600 dark:text-orange-400">
+                  day
+                </span>
+              </>
+            )}
           </h1>
-        ) : (
-          <span />
-        )}
+        </div>
         {/* Plan indicator — always visible so users know which tier they're on. */}
         <span
           className={cn(
@@ -234,43 +289,48 @@ export default async function DashboardPage({
         <div className="flex flex-col gap-6">
           {/* Today's calories — no goal set yet */}
           <Card>
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="text-sm font-medium text-muted-foreground">
-                  {isToday ? "Today's Calories" : `Calories · ${dayLabel}`}
-                </p>
-                <p className="mt-1 flex items-baseline gap-1.5">
-                  <span className="text-4xl font-bold tracking-tight">
-                    {consumed.toLocaleString()}
-                  </span>
-                  {target !== null && (
-                    <span className="text-lg font-medium text-muted-foreground">
-                      / {target.toLocaleString()}
+            <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-center">
+              <CalorieRing consumed={consumed} target={target} />
+              {/* Figures above actions at every width: with the Kitchen rail beside
+                  this card the column is too narrow for both on one row. */}
+              <div className="flex w-full min-w-0 flex-1 flex-col gap-5">
+                <div>
+                  <p className="eyebrow whitespace-nowrap">
+                    {isToday ? "Today's Calories" : `Calories · ${dayLabel}`}
+                  </p>
+                  <p className="mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
+                    <span className="text-5xl font-semibold tracking-[-0.045em]">
+                      <CountUp to={consumed} />
                     </span>
-                  )}
-                  <span className="text-lg font-semibold text-orange-600">
-                    kcal
-                  </span>
-                </p>
-              </div>
+                    {target !== null && (
+                      <span className="text-lg font-medium whitespace-nowrap text-muted-foreground">
+                        / {target.toLocaleString()}
+                      </span>
+                    )}
+                    <span className="font-display text-xl text-orange-600 dark:text-orange-400">
+                      kcal
+                    </span>
+                  </p>
+                </div>
 
-              {/* Equal-width on phones so the pair reads as one control group
+                {/* Equal-width on phones so the pair reads as one control group
                   and each half is a comfortable tap target. */}
-              <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:flex-wrap">
-                <Link
-                  href="/scan"
-                  className="flex h-11 items-center justify-center gap-2 rounded-lg bg-orange-600 px-3 text-sm font-semibold text-white transition-colors hover:bg-orange-700 sm:h-10 sm:px-4"
-                >
-                  <UploadIcon className="size-4 shrink-0" />
-                  Upload Photo
-                </Link>
-                <Link
-                  href="/scan?mode=manual"
-                  className="flex h-11 items-center justify-center gap-2 rounded-lg border border-border px-3 text-sm font-medium transition-colors hover:bg-muted sm:h-10 sm:px-4"
-                >
-                  <PlusIcon className="size-4 shrink-0" />
-                  Add Meal
-                </Link>
+                <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+                  <Link
+                    href="/scan"
+                    className="btn-brand flex h-11 items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold sm:h-10 sm:px-5"
+                  >
+                    <UploadIcon className="size-4 shrink-0" />
+                    Upload Photo
+                  </Link>
+                  <Link
+                    href="/scan?mode=manual"
+                    className="flex h-11 items-center justify-center gap-2 rounded-full border border-border bg-background/60 px-4 text-sm font-medium transition-colors hover:border-foreground/25 hover:bg-muted sm:h-10 sm:px-5"
+                  >
+                    <PlusIcon className="size-4 shrink-0" />
+                    Add Meal
+                  </Link>
+                </div>
               </div>
             </div>
 
@@ -288,7 +348,7 @@ export default async function DashboardPage({
               </p>
             )}
 
-            <div className="mt-6 grid grid-cols-3 divide-x divide-border border-t border-border pt-5">
+            <div className="mt-6 grid grid-cols-3 divide-x divide-border rounded-xl border border-border bg-background/50 py-4">
               <div className="px-2 text-center sm:px-4 sm:text-left">
                 <p className="text-xs text-muted-foreground">
                   {status?.state === "over" ? "Over goal" : "Remaining"}
@@ -328,17 +388,42 @@ export default async function DashboardPage({
           {dayMeals.length > 0 && (
             <Card>
               <div className="flex items-center justify-between">
-                <h2 className="font-semibold">
+                <h2 className="text-lg font-medium tracking-tight">
                   {isToday ? "Macros today" : `Macros · ${dayLabel}`}
                 </h2>
                 <span className="text-xs text-muted-foreground">grams</span>
               </div>
               <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
-                <MacroStat label="Protein" value={macros.protein} />
-                <MacroStat label="Carbs" value={macros.carbs} />
-                <MacroStat label="Fat" value={macros.fat} />
-                <MacroStat label="Fiber" value={macros.fiber} />
-                <MacroStat label="Sugar" value={macros.sugar} />
+                <MacroStat
+                  label="Protein"
+                  value={macros.protein}
+                  max={macroMax}
+                  color="var(--chili)"
+                />
+                <MacroStat
+                  label="Carbs"
+                  value={macros.carbs}
+                  max={macroMax}
+                  color="var(--turmeric)"
+                />
+                <MacroStat
+                  label="Fat"
+                  value={macros.fat}
+                  max={macroMax}
+                  color="var(--brand)"
+                />
+                <MacroStat
+                  label="Fiber"
+                  value={macros.fiber}
+                  max={macroMax}
+                  color="var(--cardamom)"
+                />
+                <MacroStat
+                  label="Sugar"
+                  value={macros.sugar}
+                  max={macroMax}
+                  color="var(--rose)"
+                />
               </div>
             </Card>
           )}
@@ -347,7 +432,7 @@ export default async function DashboardPage({
               sits above the rolling recent list. */}
           <Card className="p-0">
             <div className="border-b border-border px-4 py-4 sm:px-5">
-              <h2 className="font-semibold">
+              <h2 className="text-lg font-medium tracking-tight">
                 {isToday ? "Today's meals" : `Meals · ${dayLabel}`}
               </h2>
             </div>
@@ -370,7 +455,7 @@ export default async function DashboardPage({
                 }
               />
             )}
-            <div className="flex items-center justify-between border-t border-border bg-muted/40 px-4 py-4 sm:px-5">
+            <div className="flex items-center justify-between border-t border-border bg-foreground/[0.02] px-4 py-4 sm:px-6">
               <span className="text-sm font-semibold">Total</span>
               <span className="text-sm font-bold">
                 {consumed.toLocaleString()} kcal
@@ -381,7 +466,9 @@ export default async function DashboardPage({
           {/* Recent meals */}
           <Card className="p-0">
             <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-5">
-              <h2 className="font-semibold">Recent meals</h2>
+              <h2 className="text-lg font-medium tracking-tight">
+                Recent meals
+              </h2>
               {recentMeals.length > 0 && (
                 // Negative margin keeps the visual position while giving the
                 // link a 40px tap target on touch screens.
@@ -423,7 +510,7 @@ export default async function DashboardPage({
           {/* Kitchen */}
           <Card>
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold">Kitchen</h2>
+              <h2 className="text-lg font-medium tracking-tight">Kitchen</h2>
               {topDishes.length > 0 && (
                 <Link
                   href="/kitchen"
@@ -438,7 +525,7 @@ export default async function DashboardPage({
                 {topDishes.map((dish) => (
                   <div
                     key={dish.id}
-                    className="flex items-center gap-3 rounded-lg border border-border p-3"
+                    className="group flex items-center gap-3 rounded-xl border border-border bg-background/50 p-3 transition-all duration-300 hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-md"
                   >
                     {dish.thumbUrl ? (
                       // biome-ignore lint/performance/noImgElement: stored data URL, not a remote asset

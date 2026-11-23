@@ -25,7 +25,9 @@ export default async function KitchenPage() {
         <span className="flex size-14 items-center justify-center rounded-full bg-muted text-muted-foreground">
           <KitchenIcon className="size-7" />
         </span>
-        <h1 className="text-2xl font-bold tracking-tight">Kitchen</h1>
+        <h1 className="text-3xl font-medium tracking-[-0.035em] sm:text-4xl">
+          Kitchen
+        </h1>
         {!subscription.isPremium && <KitchenAllowance count={0} />}
         <p className="max-w-sm text-sm text-muted-foreground">
           Save the meals you eat again and again. After a scan, tap{" "}
@@ -47,7 +49,9 @@ export default async function KitchenPage() {
     <div className="mx-auto max-w-4xl">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Kitchen</h1>
+          <h1 className="text-3xl font-medium tracking-[-0.035em] sm:text-4xl">
+            Kitchen
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {dishes.length} saved {dishes.length === 1 ? "dish" : "dishes"} —
             tap one to log it again, no scan needed.

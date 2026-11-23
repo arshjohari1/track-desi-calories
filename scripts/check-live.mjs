@@ -253,7 +253,7 @@ try {
     const ai = loadSource("src/lib/ai/food.ts");
     // Existing public app screenshot contains a meal photo. This checks gateway
     // connectivity and schema output, not the nutritional accuracy of a model.
-    const image = `data:image/png;base64,${readFileSync(path.join(root, "public/screens/macros.png")).toString("base64")}`;
+    const image = `data:image/png;base64,${readFileSync(path.join(root, "public/screens/v2/macros.png")).toString("base64")}`;
     const analysis = await ai.analyzeFoodImage(image);
     assert.ok(analysis.dishName && analysis.questions.length > 0);
     const answers = analysis.questions.map((q) => ({

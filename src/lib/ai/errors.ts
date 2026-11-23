@@ -28,6 +28,7 @@ export function describeAiError(err: unknown): {
   reason: string;
 } {
   const anyErr = err as {
+    name?: string;
     statusCode?: number;
     type?: string;
     lastError?: { statusCode?: number; type?: string };
@@ -50,6 +51,21 @@ export function describeAiError(err: unknown): {
       message: RATE_LIMIT_MESSAGE,
       reason:
         "AI Gateway rate limit (429). The free tier is throttling this model — wait, or add AI Gateway credits in Vercel.",
+    };
+  }
+
+  // A missing or rejected key. The gateway raises this before any HTTP status
+  // exists, so it used to fall through to "Unrecognised AI failure".
+  if (
+    anyErr?.name === "GatewayAuthenticationError" ||
+    statusCode === 401 ||
+    type === "authentication_error"
+  ) {
+    return {
+      status: 503,
+      message: USER_MESSAGE,
+      reason:
+        "AI Gateway rejected the API key (401). Check AI_GATEWAY_API_KEY for this environment.",
     };
   }
 

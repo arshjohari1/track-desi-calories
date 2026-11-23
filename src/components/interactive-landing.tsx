@@ -1,7 +1,23 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
+import { type ComponentType, useEffect, useRef, useState } from "react";
+import {
+  KitchenIcon,
+  SpiceIcon,
+  TrendsIcon,
+} from "~/components/dashboard/icons";
+import {
+  gsap,
+  prefersReducedMotion,
+  ScrollTrigger,
+  useGSAP,
+} from "~/components/motion/gsap";
+import { Reveal } from "~/components/motion/reveal";
+import { getLenis } from "~/components/motion/smooth-scroll";
+import { SplitText } from "~/components/motion/split-text";
+import { SpotlightCard } from "~/components/motion/spotlight-card";
+import { cn } from "~/lib/utils";
 
 type ContentSection = {
   heading?: string;
@@ -41,7 +57,7 @@ type StepItem = {
 };
 
 type FeatureItem = {
-  icon: string;
+  icon: ComponentType<{ className?: string }>;
   title: string;
   desc: string;
   sidebar: SidebarData;
@@ -71,10 +87,10 @@ const steps: StepItem[] = [
       subtitle: "Or scan a nutrition label for anything packaged",
       images: [
         {
-          src: "/screens/identify.png",
+          src: "/screens/v2/identify.png",
           alt: "The scan screen reading a photo of rajma chawal, with the status 'Identifying your dish'",
-          width: 1118,
-          height: 599,
+          width: 1888,
+          height: 1056,
         },
       ],
       sections: [
@@ -103,10 +119,10 @@ const steps: StepItem[] = [
       subtitle: "Multiple choice, three to six of them, different every dish",
       images: [
         {
-          src: "/screens/questions.png",
+          src: "/screens/v2/questions.png",
           alt: "Four multiple-choice questions about the rajma chawal: serving size, cooking fat, gravy richness, and how the rice was prepared",
-          width: 1103,
-          height: 850,
+          width: 1888,
+          height: 1648,
         },
       ],
       sections: [
@@ -141,10 +157,10 @@ const steps: StepItem[] = [
       subtitle: "Calories and the full breakdown, with its reasoning shown",
       images: [
         {
-          src: "/screens/compare-lean.png",
+          src: "/screens/v2/compare-lean.png",
           alt: "Result for rajma chawal: 380 kcal with protein, carbs, fat, fiber and sugar, a confidence badge, and the list of assumptions behind the estimate",
-          width: 1100,
-          height: 755,
+          width: 1888,
+          height: 1372,
         },
       ],
       sections: [
@@ -171,7 +187,7 @@ const steps: StepItem[] = [
 
 const features: FeatureItem[] = [
   {
-    icon: "🎯",
+    icon: SpiceIcon,
     title: "Built for how your kitchen cooks",
     desc: "The same dish swings hundreds of calories on fat, richness and portion. Those are exactly what it asks you about.",
     sidebar: {
@@ -185,17 +201,17 @@ const features: FeatureItem[] = [
       // and each caption names the fat it was given.
       images: [
         {
-          src: "/screens/compare-lean.png",
+          src: "/screens/v2/compare-lean.png",
           alt: "Rajma chawal at 380 kcal — one cup of rice with half a cup of curry, cooked with very little fat and no cream",
-          width: 1100,
-          height: 755,
+          width: 1888,
+          height: 1372,
           caption: "Barely any cooking fat, no cream — about 3 g of fat",
         },
         {
-          src: "/screens/compare-rich.png",
+          src: "/screens/v2/compare-rich.png",
           alt: "The same dish and portion at 490 kcal — a moderate oil sheen with cream added, about 20 g of fat",
-          width: 1106,
-          height: 771,
+          width: 1888,
+          height: 1380,
           caption: "Moderate oil and a little cream — about 20 g of fat",
         },
       ],
@@ -228,7 +244,7 @@ const features: FeatureItem[] = [
     },
   },
   {
-    icon: "🍳",
+    icon: KitchenIcon,
     title: "Save your Kitchen",
     desc: "Keep the dishes you eat again and again, then log them next time in a single tap — no photo, no questions.",
     sidebar: {
@@ -237,10 +253,10 @@ const features: FeatureItem[] = [
       subtitle: "One tap to log the meals you eat all the time",
       images: [
         {
-          src: "/screens/kitchen.png",
+          src: "/screens/v2/kitchen.png",
           alt: "The Kitchen page with three saved dishes — rajma chawal, paneer bhurji and Maggi noodles — each showing its macros and a one-tap log button",
-          width: 1155,
-          height: 526,
+          width: 1888,
+          height: 928,
         },
       ],
       sections: [
@@ -264,7 +280,7 @@ const features: FeatureItem[] = [
     },
   },
   {
-    icon: "📊",
+    icon: TrendsIcon,
     title: "Track full days",
     desc: "Day totals, macro breakdowns and every day you've logged, kept straight in your own time zone.",
     sidebar: {
@@ -273,10 +289,10 @@ const features: FeatureItem[] = [
       subtitle: "Day totals, macro breakdowns, and your whole history",
       images: [
         {
-          src: "/screens/logs.png",
-          alt: "The Logs page grouped by day — Today, Yesterday and Wednesday — each with its meal count and calorie total",
-          width: 959,
-          height: 783,
+          src: "/screens/v2/logs.png",
+          alt: "The Logs page grouped by day — Today, Yesterday and Saturday — each with its meal count and calorie total",
+          width: 1632,
+          height: 1362,
         },
       ],
       sections: [
@@ -324,62 +340,65 @@ function SidebarPanel({
     const handler = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       setEntered(false);
-      setTimeout(() => onCloseRef.current(), 300);
+      setTimeout(() => onCloseRef.current(), 450);
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
   }, []);
 
+  // Freeze the page behind the panel — both native scroll and Lenis's.
   useEffect(() => {
     document.body.style.overflow = "hidden";
+    getLenis()?.stop();
     return () => {
       document.body.style.overflow = "";
+      getLenis()?.start();
     };
   }, []);
 
   const handleClose = () => {
     if (!entered) return;
     setEntered(false);
-    setTimeout(onClose, 300);
+    setTimeout(onClose, 450);
   };
 
   return (
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 z-40 bg-black/30 dark:bg-black/60"
+        className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm dark:bg-black/60"
         aria-hidden="true"
         style={{
           opacity: entered ? 1 : 0,
-          transition: "opacity 0.3s ease",
+          transition: "opacity 0.45s ease",
         }}
         onClick={handleClose}
       />
 
-      {/* Panel */}
+      {/* Panel — floats off the edge as a rounded sheet on larger screens. */}
       <div
-        // `dark:bg-card` matters: on a dark page the panel and the dimmed page
-        // behind it are the same near-black, so without the raised card tone the
-        // only thing separating them is the 1px left border.
-        className="fixed right-0 top-0 z-50 h-full w-full max-w-[500px] overflow-y-auto border-l border-border bg-background shadow-2xl dark:bg-card"
+        data-lenis-prevent
+        className="fixed top-0 right-0 z-50 h-full w-full max-w-[540px] overflow-y-auto overscroll-contain border-l border-border bg-background shadow-2xl sm:top-3 sm:right-3 sm:h-[calc(100%-1.5rem)] sm:rounded-[1.75rem] sm:border dark:bg-card"
         style={{
-          transform: entered ? "translateX(0)" : "translateX(100%)",
-          transition: "transform 0.3s ease",
+          transform: entered
+            ? "translateX(0)"
+            : "translateX(calc(100% + 2rem))",
+          transition: "transform 0.6s cubic-bezier(0.16, 1, 0.3, 1)",
         }}
         role="dialog"
         aria-modal="true"
         aria-label={data.title}
       >
         {/* Header */}
-        <div className="sticky top-0 flex items-start justify-between border-b border-border bg-background p-5 sm:p-6 dark:bg-card">
+        <div className="glass sticky top-0 z-10 flex items-start justify-between border-x-0 border-t-0 p-5 sm:p-7">
           <div>
-            <p className="mb-1 text-xs font-semibold tracking-widest text-muted-foreground">
+            <p className="eyebrow mb-2 text-orange-700 dark:text-orange-400">
               {data.label}
             </p>
-            <h2 className="text-2xl font-bold leading-tight text-foreground">
+            <h2 className="text-3xl leading-tight font-medium tracking-tight text-foreground">
               {data.title}
             </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <p className="mt-1.5 text-sm text-muted-foreground">
               {data.subtitle}
             </p>
           </div>
@@ -387,34 +406,48 @@ function SidebarPanel({
             type="button"
             onClick={handleClose}
             aria-label="Close"
-            className="ml-4 mt-1 shrink-0 text-xl text-muted-foreground transition-colors hover:text-foreground"
+            className="group ml-4 flex size-10 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-all duration-500 hover:rotate-90 hover:border-transparent hover:bg-foreground hover:text-background"
           >
-            ×
+            <svg viewBox="0 0 24 24" className="size-4" aria-hidden="true">
+              <path
+                d="M6 6l12 12M18 6 6 18"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+            </svg>
           </button>
         </div>
 
-        {/* Content */}
-        <div className="space-y-6 p-5 sm:p-6">
-          {data.images?.map((img) => (
-            // Framed rather than bare: these are light-mode captures, so on a
-            // dark page an unbordered screenshot reads as a glowing rectangle.
-            <figure key={img.src} className="flex flex-col gap-2">
+        {/* Content — each block rises in after the sheet arrives. */}
+        <div className="space-y-7 p-5 sm:p-7">
+          {data.images?.map((img, i) => (
+            // Framed rather than bare: the dark-theme captures need a hairline
+            // edge to separate them from the panel behind them.
+            <figure
+              key={img.src}
+              className="flex flex-col gap-2"
+              style={{
+                opacity: entered ? 1 : 0,
+                transform: entered ? "none" : "translateY(16px)",
+                transition: `opacity 0.6s ease ${0.15 + i * 0.08}s, transform 0.8s cubic-bezier(0.16,1,0.3,1) ${0.15 + i * 0.08}s`,
+              }}
+            >
               {img.caption && (
                 <figcaption className="text-xs font-medium text-muted-foreground">
                   {img.caption}
                 </figcaption>
               )}
-              <div className="overflow-hidden rounded-xl border border-border bg-muted/40">
+              <div className="overflow-hidden rounded-2xl border border-border bg-background shadow-md">
                 <Image
                   src={img.src}
                   alt={img.alt}
                   width={img.width}
                   height={img.height}
                   // Eager, not lazy. The panel only mounts when it's opened, so
-                  // the image is always about to be needed — but it slides in
-                  // over 300ms, and lazy loading waits for it to intersect the
-                  // viewport before even starting the request, which shows a
-                  // blank frame.
+                  // the image is always about to be needed — but it slides in,
+                  // and lazy loading waits for it to intersect the viewport
+                  // before even starting the request, which shows a blank frame.
                   loading="eager"
                   className="h-auto w-full"
                 />
@@ -425,25 +458,23 @@ function SidebarPanel({
           {data.sections.map((section) => (
             <div key={section.heading ?? section.body}>
               {section.heading && (
-                <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-foreground">
+                <h3 className="eyebrow mb-3 !text-foreground">
                   {section.heading}
                 </h3>
               )}
               {section.body && (
-                <p className="text-sm leading-relaxed text-muted-foreground">
+                <p className="text-[0.95rem] leading-relaxed text-muted-foreground">
                   {section.body}
                 </p>
               )}
               {section.items && (
-                <ul className="mt-2 space-y-2">
+                <ul className="mt-3 space-y-2.5">
                   {section.items.map((item) => (
                     <li
                       key={item}
-                      className="flex items-start gap-2 text-sm text-muted-foreground"
+                      className="flex items-start gap-3 text-[0.95rem] text-muted-foreground"
                     >
-                      <span className="mt-0.5 shrink-0 text-orange-600 dark:text-orange-400">
-                        ✓
-                      </span>
+                      <span className="mt-2 size-1.5 shrink-0 rounded-full bg-orange-500" />
                       <span>{item}</span>
                     </li>
                   ))}
@@ -457,75 +488,321 @@ function SidebarPanel({
   );
 }
 
+function ReadMore() {
+  return (
+    <span className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
+      <span className="relative">
+        Read the details
+        <span className="absolute -bottom-0.5 left-0 h-px w-full origin-right scale-x-0 bg-current transition-transform duration-500 group-hover:origin-left group-hover:scale-x-100" />
+      </span>
+      <span className="flex size-7 items-center justify-center rounded-full border border-border transition-all duration-500 group-hover:translate-x-1 group-hover:border-transparent group-hover:bg-orange-600 group-hover:text-white">
+        <svg viewBox="0 0 24 24" className="size-3.5" aria-hidden="true">
+          <path
+            d="M5 12h14m-6-6 6 6-6 6"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </span>
+    </span>
+  );
+}
+
+/**
+ * How it works, as a scroll story: on large screens the steps scroll past on
+ * the left while a sticky frame on the right swaps to that step's real screen.
+ * Each step is still a button that opens its detail panel. Below `lg` the
+ * frame is dropped and every step carries its own screenshot inline.
+ */
+function HowItWorks({ onOpen }: { onOpen: (d: SidebarData) => void }) {
+  const [active, setActive] = useState(0);
+  const root = useRef<HTMLElement>(null);
+
+  useGSAP(
+    () => {
+      const items = gsap.utils.toArray<HTMLElement>("[data-step]");
+      const triggers = items.map((el, i) =>
+        ScrollTrigger.create({
+          trigger: el,
+          start: "top 55%",
+          end: "bottom 55%",
+          onToggle: (self) => {
+            if (self.isActive) setActive(i);
+          },
+        }),
+      );
+      if (!prefersReducedMotion()) {
+        gsap.fromTo(
+          "[data-progress]",
+          { scaleY: 0 },
+          {
+            scaleY: 1,
+            ease: "none",
+            scrollTrigger: {
+              trigger: "[data-steps]",
+              start: "top 55%",
+              end: "bottom 55%",
+              scrub: true,
+            },
+          },
+        );
+      }
+      return () => {
+        for (const t of triggers) t.kill();
+      };
+    },
+    { scope: root },
+  );
+
+  return (
+    <section
+      ref={root}
+      id="how-it-works"
+      className="relative px-4 py-24 sm:px-6 sm:py-32 lg:px-12"
+    >
+      <div className="mx-auto max-w-7xl">
+        <div className="mb-14 flex flex-col gap-5 sm:mb-20 lg:max-w-3xl">
+          <p className="eyebrow">How it works</p>
+          <SplitText
+            as="h2"
+            className="text-4xl leading-[1.02] font-medium tracking-[-0.035em] sm:text-6xl"
+          >
+            Photo in.{" "}
+            <span className="font-display text-orange-600 dark:text-orange-400">
+              Three questions later,
+            </span>{" "}
+            real macros out.
+          </SplitText>
+        </div>
+
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
+          {/* Steps */}
+          <div data-steps className="relative flex flex-col lg:pl-10">
+            <div
+              aria-hidden="true"
+              className="absolute top-2 bottom-2 left-0 hidden w-px bg-border lg:block"
+            >
+              <div
+                data-progress
+                className="h-full w-full origin-top bg-gradient-to-b from-orange-400 to-orange-600"
+              />
+            </div>
+            {steps.map((s, i) => (
+              <div
+                key={s.n}
+                data-step
+                className="flex min-h-0 flex-col justify-center py-4 lg:min-h-[62vh]"
+              >
+                <button
+                  type="button"
+                  onClick={() => onOpen(s.sidebar)}
+                  className={cn(
+                    "group surface flex w-full cursor-pointer flex-col gap-5 rounded-3xl p-6 text-left transition-all duration-700 sm:p-8 lg:border-transparent lg:bg-transparent lg:shadow-none",
+                    active === i
+                      ? "lg:opacity-100"
+                      : "lg:opacity-35 lg:hover:opacity-70",
+                  )}
+                >
+                  <div className="flex items-center gap-4">
+                    <span
+                      className={cn(
+                        "font-mono text-sm transition-colors duration-500",
+                        active === i
+                          ? "text-orange-600 dark:text-orange-400"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      0{s.n}
+                    </span>
+                    <span className="h-px flex-1 bg-border" />
+                  </div>
+                  <h3 className="text-3xl font-medium tracking-tight sm:text-4xl">
+                    {s.title}
+                  </h3>
+                  <p className="max-w-md text-lg leading-relaxed text-muted-foreground">
+                    {s.desc}
+                  </p>
+                  {s.sidebar.images?.[0] && (
+                    <div className="overflow-hidden rounded-2xl border border-border bg-background lg:hidden">
+                      <Image
+                        src={s.sidebar.images[0].src}
+                        alt={s.sidebar.images[0].alt}
+                        width={s.sidebar.images[0].width}
+                        height={s.sidebar.images[0].height}
+                        className="h-auto w-full"
+                      />
+                    </div>
+                  )}
+                  <ReadMore />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {/* Sticky frame (lg+) */}
+          <div className="hidden lg:block">
+            <div className="sticky top-[18vh]">
+              <div className="relative">
+                <div
+                  aria-hidden="true"
+                  className="absolute -inset-10 -z-10 rounded-[3rem] bg-[radial-gradient(ellipse_at_center,var(--glow),transparent_70%)] blur-3xl"
+                />
+                <div className="surface relative aspect-[4/3] overflow-hidden rounded-[1.75rem] p-2">
+                  {steps.map((s, i) => {
+                    const img = s.sidebar.images?.[0];
+                    if (!img) return null;
+                    return (
+                      <div
+                        key={s.n}
+                        aria-hidden={active !== i}
+                        className={cn(
+                          "absolute inset-2 flex items-center justify-center overflow-hidden rounded-[1.25rem] border border-border bg-background transition-all duration-700 ease-[var(--ease-out-expo)]",
+                          active === i
+                            ? "scale-100 opacity-100 blur-0"
+                            : "scale-[1.04] opacity-0 blur-sm",
+                        )}
+                      >
+                        <Image
+                          src={img.src}
+                          alt={img.alt}
+                          width={img.width}
+                          height={img.height}
+                          className="h-full w-full object-contain object-top"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-5 flex items-center justify-between">
+                  <p className="eyebrow">
+                    Step 0{active + 1} / 0{steps.length}
+                  </p>
+                  <div className="flex gap-1.5">
+                    {steps.map((s, i) => (
+                      <span
+                        key={s.n}
+                        className={cn(
+                          "h-1 rounded-full transition-all duration-700",
+                          active === i ? "w-8 bg-orange-500" : "w-3 bg-border",
+                        )}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** "Why it works for desi food" — a bento of spotlight cards. */
+function Features({ onOpen }: { onOpen: (d: SidebarData) => void }) {
+  return (
+    <section
+      id="features"
+      className="relative overflow-hidden px-4 py-24 sm:px-6 sm:py-32 lg:px-12"
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-full bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,var(--glow),transparent)] opacity-60"
+      />
+      <div className="mx-auto max-w-7xl">
+        <div className="mb-14 flex flex-col items-start justify-between gap-6 sm:mb-20 lg:flex-row lg:items-end">
+          <div className="flex max-w-3xl flex-col gap-5">
+            <p className="eyebrow">Why it works for desi food</p>
+            <SplitText
+              as="h2"
+              className="text-4xl leading-[1.02] font-medium tracking-[-0.035em] sm:text-6xl"
+            >
+              Built around{" "}
+              <span className="font-display text-orange-600 dark:text-orange-400">
+                how your kitchen
+              </span>{" "}
+              actually cooks.
+            </SplitText>
+          </div>
+          <p className="max-w-sm text-muted-foreground">
+            Generic trackers assume a restaurant recipe. Here, the ghee, the
+            gravy and the portion are part of the estimate.
+          </p>
+        </div>
+
+        <Reveal className="grid grid-cols-1 gap-5 md:grid-cols-6">
+          {features.map((f, i) => {
+            const Icon = f.icon;
+            const wide = i === 0;
+            const img = f.sidebar.images?.[wide ? 1 : 0];
+            return (
+              <div
+                key={f.title}
+                data-reveal
+                className={cn(
+                  wide
+                    ? "md:col-span-6 lg:col-span-4 lg:row-span-2"
+                    : "md:col-span-3 lg:col-span-2",
+                )}
+              >
+                <SpotlightCard tilt className="h-full">
+                  <button
+                    type="button"
+                    onClick={() => onOpen(f.sidebar)}
+                    className="group flex h-full w-full cursor-pointer flex-col gap-5 p-6 text-left sm:p-8"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-400 to-orange-600 text-white shadow-lg shadow-orange-600/25">
+                        <Icon className="size-6" />
+                      </span>
+                      <span className="font-mono text-xs text-muted-foreground">
+                        0{i + 1}
+                      </span>
+                    </div>
+                    <h3
+                      className={cn(
+                        "font-medium tracking-tight",
+                        wide ? "text-3xl sm:text-4xl" : "text-2xl",
+                      )}
+                    >
+                      {f.title}
+                    </h3>
+                    <p className="text-muted-foreground">{f.desc}</p>
+                    {wide && img && (
+                      <div className="mt-auto overflow-hidden rounded-2xl border border-border bg-background shadow-md transition-transform duration-700 ease-[var(--ease-out-expo)] group-hover:-translate-y-1 group-hover:scale-[1.01]">
+                        <Image
+                          src={img.src}
+                          alt={img.alt}
+                          width={img.width}
+                          height={img.height}
+                          className="h-auto w-full"
+                        />
+                      </div>
+                    )}
+                    <div className={cn(!wide && "mt-auto", "pt-2")}>
+                      <ReadMore />
+                    </div>
+                  </button>
+                </SpotlightCard>
+              </div>
+            );
+          })}
+        </Reveal>
+      </div>
+    </section>
+  );
+}
+
 export function InteractiveLanding() {
   const [activeSidebar, setActiveSidebar] = useState<SidebarData | null>(null);
 
   return (
     <>
-      {/* How it works */}
-      <section id="how-it-works" className="bg-background py-16 sm:py-28">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <h2 className="mb-10 text-center text-3xl font-bold tracking-tight sm:mb-16 sm:text-4xl">
-            How it works
-          </h2>
-          <div className="grid grid-cols-1 gap-6 sm:gap-10 md:grid-cols-3">
-            {steps.map((s) => (
-              <button
-                key={s.n}
-                type="button"
-                onClick={() => setActiveSidebar(s.sidebar)}
-                className="group flex cursor-pointer flex-col gap-4 rounded-2xl border border-border bg-card p-6 text-left shadow-sm transition-all hover:border-orange-200 hover:shadow-md sm:p-8 dark:hover:border-orange-900"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-orange-600 text-base font-bold text-white">
-                    {s.n}
-                  </div>
-                  <span className="text-sm text-muted-foreground transition-colors group-hover:text-foreground">
-                    Learn more →
-                  </span>
-                </div>
-                <h3 className="text-lg font-semibold text-foreground">
-                  {s.title}
-                </h3>
-                <p className="text-base text-muted-foreground">{s.desc}</p>
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Features */}
-      <section
-        id="features"
-        className="bg-orange-50 py-16 sm:py-28 dark:bg-orange-950/20"
-      >
-        <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <h2 className="mb-10 text-center text-3xl font-bold tracking-tight sm:mb-16 sm:text-4xl">
-            Why it works for desi food
-          </h2>
-          <div className="grid grid-cols-1 gap-6 sm:gap-8 md:grid-cols-3">
-            {features.map((f) => (
-              <button
-                key={f.title}
-                type="button"
-                onClick={() => setActiveSidebar(f.sidebar)}
-                className="group flex cursor-pointer flex-col gap-4 rounded-2xl border border-border bg-card p-6 text-left shadow-sm transition-all hover:border-orange-200 hover:shadow-md sm:p-8 dark:hover:border-orange-900"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-4xl">{f.icon}</span>
-                  <span className="text-sm text-muted-foreground transition-colors group-hover:text-foreground">
-                    Learn more →
-                  </span>
-                </div>
-                <h3 className="text-lg font-semibold text-foreground">
-                  {f.title}
-                </h3>
-                <p className="text-base text-muted-foreground">{f.desc}</p>
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
+      <HowItWorks onOpen={setActiveSidebar} />
+      <Features onOpen={setActiveSidebar} />
 
       {activeSidebar && (
         <SidebarPanel

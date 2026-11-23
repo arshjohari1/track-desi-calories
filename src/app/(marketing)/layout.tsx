@@ -1,3 +1,4 @@
+import { SmoothScroll } from "~/components/motion/smooth-scroll";
 import { Navbar } from "~/components/navbar";
 
 /**
@@ -5,6 +6,8 @@ import { Navbar } from "~/components/navbar";
  * the marketing landing page, auth screens, and notes.
  * The dashboard lives in its own route group with different chrome — /admin
  * moved there so operators keep the sidebar while working.
+ *
+ * Lenis smooth scrolling lives here only; the dashboard keeps native scroll.
  */
 export default function MarketingLayout({
   children,
@@ -13,6 +16,7 @@ export default function MarketingLayout({
 }) {
   return (
     <>
+      <SmoothScroll />
       <Navbar />
       {children}
     </>

@@ -108,13 +108,13 @@ export default async function PricingPage({
         )}
         {/* Header */}
         <div className="mx-auto max-w-2xl text-center">
-          <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-            Plans for your everyday meals
-          </span>
-          <h1 className="mt-4 text-4xl font-semibold tracking-tighter text-balance sm:text-6xl">
+          <span className="eyebrow">Plans for your everyday meals</span>
+          <h1 className="mt-5 text-5xl leading-[1] font-medium tracking-[-0.045em] text-balance sm:text-7xl">
             Start with your plate.
             <br />
-            Grow at your pace.
+            <span className="font-display text-orange-600 dark:text-orange-400">
+              Grow at your pace.
+            </span>
           </h1>
           <p className="mt-5 text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">
             Everyday tracking is free. Premium gives you more room to scan, save

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { signout } from "~/app/auth/actions";
+import { Logo } from "~/components/brand/logo";
 import { cn } from "~/lib/utils";
 import { CloseIcon, MenuIcon, ShieldIcon } from "./icons";
 import { NAV_ITEMS } from "./nav-items";
@@ -80,7 +81,7 @@ export function DashboardMobileNav({ isAdmin = false }: { isAdmin?: boolean }) {
               type="button"
               aria-label="Close navigation menu"
               onClick={() => setOpen(false)}
-              className="animate-fade-in fixed inset-0 z-50 bg-black/40 lg:hidden dark:bg-black/60"
+              className="animate-fade-in fixed inset-0 z-50 bg-black/40 backdrop-blur-sm lg:hidden dark:bg-black/60"
             />
 
             <div
@@ -88,15 +89,11 @@ export function DashboardMobileNav({ isAdmin = false }: { isAdmin?: boolean }) {
               role="dialog"
               aria-modal="true"
               aria-label="Navigation"
-              className="animate-slide-in-left fixed inset-y-0 left-0 z-50 flex w-[17rem] max-w-[85vw] flex-col border-r border-border bg-card lg:hidden"
+              className="animate-slide-in-left fixed inset-y-0 left-0 z-50 flex w-[18rem] max-w-[85vw] flex-col border-r border-border bg-card shadow-2xl lg:hidden"
             >
               <div className="flex h-18 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
-                <Link
-                  href="/"
-                  className="flex min-w-0 items-center gap-2 font-bold tracking-tight"
-                >
-                  <span className="text-xl">🍛</span>
-                  <span className="truncate text-base">TrackDesiCalories</span>
+                <Link href="/" className="flex min-w-0 items-center">
+                  <Logo />
                 </Link>
                 <button
                   type="button"

@@ -2,6 +2,12 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "Commercial Local Dev",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["dev:commercial"],
+      "port": 3100
+    },
+    {
       "name": "Next.js Dev",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["dev"],

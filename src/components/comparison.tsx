@@ -16,7 +16,10 @@
  * product that you haven't checked is currently true.
  */
 
-import { cn } from "~/lib/utils";
+import { CheckIcon } from "~/components/dashboard/icons";
+import { Reveal } from "~/components/motion/reveal";
+import { SplitText } from "~/components/motion/split-text";
+import { SpotlightCard } from "~/components/motion/spotlight-card";
 
 const CONTRASTS: Array<{ others: string; ours: string }> = [
   {
@@ -65,34 +68,39 @@ const RIVALS: Array<{ name: string; good: string; gap: string }> = [
 
 export function Comparison() {
   return (
-    <section id="comparison" className="bg-background py-16 sm:py-28">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="mx-auto mb-10 max-w-3xl text-center sm:mb-16">
-          <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-            Why TrackDesiCalories works better than the others
-          </h2>
-          <p className="mt-4 text-base text-muted-foreground sm:text-lg">
+    <section
+      id="comparison"
+      className="relative px-4 py-24 sm:px-6 sm:py-32 lg:px-12"
+    >
+      <div className="mx-auto max-w-7xl">
+        <div className="mx-auto mb-14 flex max-w-4xl flex-col items-center gap-5 text-center sm:mb-20">
+          <p className="eyebrow">The honest comparison</p>
+          <SplitText
+            as="h2"
+            className="text-4xl leading-[1.02] font-medium tracking-[-0.035em] sm:text-6xl"
+          >
+            Why TrackDesiCalories works{" "}
+            <span className="font-display text-orange-600 dark:text-orange-400">
+              better than the others
+            </span>
+          </SplitText>
+          <p className="max-w-2xl text-base text-muted-foreground sm:text-lg">
             An alternative to MyFitnessPal, HealthifyMe, Cronometer and Lose It!
             for anyone eating South Asian home cooking — where a database entry
             was never going to be enough.
           </p>
         </div>
 
-        {/* The structural argument, side by side. One 2-column grid *per row*
-            rather than one big grid: it keeps each pair's cells equal height and
-            makes the dividing borders index-driven instead of relying on
-            positional selectors.
-
-            Below `sm` the pairs stack instead. Two columns at 320px left each
-            side about 143px — enough to render a sentence six lines tall and
-            thin. Stacked, each side gets the full width and carries its own
-            label, so the shared header row is only needed from `sm` up. */}
-        <div className="overflow-hidden rounded-2xl border border-border">
+        {/* The structural argument, side by side. One grid *per row* keeps each
+            pair's cells equal height. Below sm the pairs stack and each side
+            carries its own label, so the shared header only shows from sm up. */}
+        <Reveal className="surface overflow-hidden rounded-[1.75rem]">
           <div className="hidden border-b border-border sm:grid sm:grid-cols-2">
-            <h3 className="border-r border-border bg-muted/40 px-4 py-3 text-sm font-semibold text-muted-foreground sm:px-6">
+            <h3 className="eyebrow border-r border-border px-6 py-4 sm:px-8">
               Most calorie trackers
             </h3>
-            <h3 className="bg-orange-50 px-4 py-3 text-sm font-semibold text-orange-700 sm:px-6 dark:bg-orange-950/20 dark:text-orange-400">
+            <h3 className="eyebrow flex items-center gap-2 bg-orange-600/[0.06] px-6 py-4 !text-orange-700 sm:px-8 dark:!text-orange-400">
+              <span className="size-1.5 rounded-full bg-orange-500" />
               TrackDesiCalories
             </h3>
           </div>
@@ -100,44 +108,64 @@ export function Comparison() {
           {CONTRASTS.map((row, i) => (
             <div
               key={row.ours}
-              className={cn(
-                "grid grid-cols-1 sm:grid-cols-2",
-                i < CONTRASTS.length - 1 && "border-b border-border",
-              )}
+              data-reveal
+              className={
+                i < CONTRASTS.length - 1
+                  ? "group grid grid-cols-1 border-b border-border sm:grid-cols-2"
+                  : "group grid grid-cols-1 sm:grid-cols-2"
+              }
             >
-              <div className="border-b border-border px-4 py-4 sm:border-r sm:border-b-0 sm:px-6">
-                <span className="mb-1 block text-xs font-semibold text-muted-foreground sm:hidden">
-                  Most calorie trackers
+              <div className="flex gap-4 border-b border-border px-6 py-6 sm:border-r sm:border-b-0 sm:px-8">
+                <span className="mt-1 flex size-5 shrink-0 items-center justify-center rounded-full border border-border text-[0.65rem] text-muted-foreground">
+                  ✕
                 </span>
-                <p className="text-sm text-muted-foreground">{row.others}</p>
+                <div>
+                  <span className="eyebrow mb-1 block sm:hidden">
+                    Most calorie trackers
+                  </span>
+                  <p className="text-[0.95rem] leading-relaxed text-muted-foreground">
+                    {row.others}
+                  </p>
+                </div>
               </div>
-              <div className="bg-orange-50/40 px-4 py-4 sm:bg-transparent sm:px-6 dark:bg-orange-950/10 dark:sm:bg-transparent">
-                <span className="mb-1 block text-xs font-semibold text-orange-700 sm:hidden dark:text-orange-400">
-                  TrackDesiCalories
+              <div className="flex gap-4 bg-orange-600/[0.04] px-6 py-6 transition-colors duration-500 group-hover:bg-orange-600/[0.08] sm:px-8">
+                <span className="mt-1 flex size-5 shrink-0 items-center justify-center rounded-full bg-orange-600 text-white">
+                  <CheckIcon className="size-3" />
                 </span>
-                <p className="text-sm text-foreground">{row.ours}</p>
+                <div>
+                  <span className="eyebrow mb-1 block !text-orange-700 sm:hidden dark:!text-orange-400">
+                    TrackDesiCalories
+                  </span>
+                  <p className="text-[0.95rem] leading-relaxed text-foreground">
+                    {row.ours}
+                  </p>
+                </div>
               </div>
             </div>
           ))}
-        </div>
+        </Reveal>
 
         {/* Named, with credit where it's due */}
-        <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Reveal className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
           {RIVALS.map((r) => (
-            <div
-              key={r.name}
-              className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5"
-            >
-              <h3 className="font-semibold">vs {r.name}</h3>
-              <p className="text-sm text-muted-foreground">{r.good}</p>
-              <p className="border-t border-border pt-3 text-sm text-foreground">
-                {r.gap}
-              </p>
+            <div key={r.name} data-reveal>
+              <SpotlightCard className="flex h-full flex-col gap-4 p-6">
+                <h3 className="flex items-baseline gap-2 text-xl font-medium tracking-tight">
+                  <span className="font-display text-muted-foreground">vs</span>
+                  {r.name}
+                </h3>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  {r.good}
+                </p>
+                <p className="mt-auto border-t border-border pt-4 text-sm leading-relaxed text-foreground">
+                  {r.gap}
+                </p>
+              </SpotlightCard>
             </div>
           ))}
-        </div>
+        </Reveal>
 
-        <p className="mx-auto mt-8 max-w-2xl text-center text-sm text-muted-foreground">
+        <p className="mx-auto mt-12 max-w-2xl text-center text-sm leading-relaxed text-muted-foreground">
           If you mostly eat packaged or restaurant food, a big database may
           serve you better. This is built for the meals those apps handle worst
           — the ones cooked in a South Asian kitchen, where the ghee is

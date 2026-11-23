@@ -54,7 +54,9 @@ export default async function TrendsPage() {
     return (
       <div className="mx-auto max-w-3xl">
         <div className="mb-6">
-          <h1 className="text-2xl font-bold tracking-tight">Trends</h1>
+          <h1 className="text-3xl font-medium tracking-[-0.035em] sm:text-4xl">
+            Trends
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             See how your calories and macros move over time.
           </p>
@@ -148,7 +150,9 @@ export default async function TrendsPage() {
     return (
       <div className="mx-auto max-w-3xl">
         <div className="mb-6">
-          <h1 className="text-2xl font-bold tracking-tight">Trends</h1>
+          <h1 className="text-3xl font-medium tracking-[-0.035em] sm:text-4xl">
+            Trends
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Your last {WINDOW_DAYS} days at a glance.
           </p>
@@ -170,7 +174,9 @@ export default async function TrendsPage() {
     <div className="mx-auto max-w-4xl">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Trends</h1>
+          <h1 className="text-3xl font-medium tracking-[-0.035em] sm:text-4xl">
+            Trends
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Your last {WINDOW_DAYS} days at a glance.
           </p>
@@ -198,17 +204,20 @@ export default async function TrendsPage() {
             peak {maxCalories.toLocaleString()} kcal
           </span>
         </div>
-        <div className="mt-4 flex h-44 items-end gap-[3px]">
-          {series.map((d) => (
+        {/* Bars grow in left to right; hovering one dims the rest. Faint
+            quarter gridlines sit behind them. */}
+        <div className="group/chart relative mt-5 flex h-48 items-end gap-[3px] bg-[linear-gradient(to_top,color-mix(in_oklch,var(--foreground)_7%,transparent)_1px,transparent_1px)] bg-[size:100%_25%]">
+          {series.map((d, i) => (
             <div
               key={d.key}
               title={`${d.key}: ${d.calories.toLocaleString()} kcal`}
               className="group flex h-full flex-1 items-end"
             >
               <div
-                className="w-full rounded-t-sm bg-orange-600/80 transition-colors group-hover:bg-orange-600"
+                className="w-full origin-bottom rounded-t-md bg-gradient-to-t from-orange-700 via-orange-500 to-[var(--turmeric)] transition-[opacity,filter] duration-300 group-hover:brightness-110 group-hover/chart:opacity-45 group-hover:!opacity-100"
                 style={{
                   height: `${Math.max(d.calories === 0 ? 0 : 4, (d.calories / maxCalories) * 100)}%`,
+                  animation: `bar-rise 0.9s cubic-bezier(0.16,1,0.3,1) ${i * 0.02}s both`,
                 }}
               />
             </div>

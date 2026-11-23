@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { aiUnavailableResponse } from "~/lib/ai/availability";
 import { describeAiError } from "~/lib/ai/errors";
 import { readNutritionLabel } from "~/lib/ai/food";
 import { labelRequestSchema } from "~/lib/ai/scan-request";
@@ -33,6 +34,11 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
+
+  // Local billing rehearsal runs without a real AI key: say so plainly
+  // instead of failing at the gateway, and before any scan is metered.
+  const aiOff = aiUnavailableResponse();
+  if (aiOff) return aiOff;
 
   const reservation = await reserveScan(
     user.id,

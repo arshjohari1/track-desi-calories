@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "dev:commercial": "node scripts/commercial-local.mjs dev",
+    "dev:commercial:ai": "node scripts/commercial-local.mjs dev-ai",
     "commercial:setup": "node scripts/commercial-local.mjs setup",
     "commercial:seed": "node scripts/commercial-local.mjs seed",
     "commercial:listen": "node scripts/commercial-local.mjs listen",
@@ -24,17 +25,23 @@
   },
   "dependencies": {
     "@ai-sdk/gateway": "^4.0.16",
+    "@gsap/react": "^2.1.2",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
     "@supabase/ssr": "^0.12.0",
     "@supabase/supabase-js": "^2.108.2",
     "@t3-oss/env-nextjs": "^0.13.11",
     "ai": "^7.0.22",
     "clsx": "^2.1.1",
+    "gsap": "^3.15.1",
+    "lenis": "^1.3.27",
     "next": "16.2.9",
     "next-themes": "^0.4.6",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "stripe": "^22.6.2",
     "tailwind-merge": "^3.6.0",
+    "three": "^0.187.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
@@ -43,6 +50,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "^0.187.0",
     "supabase": "^2.110.0",
     "tailwindcss": "^4",
     "typescript": "^5"

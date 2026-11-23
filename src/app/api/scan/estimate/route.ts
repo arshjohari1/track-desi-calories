@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { aiUnavailableResponse } from "~/lib/ai/availability";
 import { describeAiError } from "~/lib/ai/errors";
 import { estimateMacros } from "~/lib/ai/food";
 import { estimateRequestSchema } from "~/lib/ai/scan-request";
@@ -17,6 +18,11 @@ export async function POST(req: Request) {
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  // Local billing rehearsal runs without a real AI key: say so plainly
+  // instead of failing at the gateway, and before any scan is metered.
+  const aiOff = aiUnavailableResponse();
+  if (aiOff) return aiOff;
 
   let body: unknown;
   try {

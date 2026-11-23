@@ -48,7 +48,9 @@ export default async function LogsPage({
         <span className="flex size-14 items-center justify-center rounded-full bg-muted text-muted-foreground">
           <LogsIcon className="size-7" />
         </span>
-        <h1 className="text-2xl font-bold tracking-tight">Logs</h1>
+        <h1 className="text-3xl font-medium tracking-[-0.035em] sm:text-4xl">
+          Logs
+        </h1>
         <p className="max-w-sm text-sm text-muted-foreground">
           {before
             ? "There are no older meals in this history window."
@@ -76,7 +78,9 @@ export default async function LogsPage({
     <div className="mx-auto max-w-3xl">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Logs</h1>
+          <h1 className="text-3xl font-medium tracking-[-0.035em] sm:text-4xl">
+            Logs
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Meals on this page, grouped by day.
           </p>

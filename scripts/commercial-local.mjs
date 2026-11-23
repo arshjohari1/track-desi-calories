@@ -166,15 +166,32 @@ try {
     );
     console.log("Stopped commercial Supabase; local data preserved.");
   } else if (
-    ["dev", "test", "stripe", "listen", "seed", "build", "portal"].includes(
-      command,
-    )
+    [
+      "dev",
+      "dev-ai",
+      "test",
+      "stripe",
+      "listen",
+      "seed",
+      "build",
+      "portal",
+    ].includes(command)
   ) {
     const local = await optionalEnv(envPath);
     if (!local.NEXT_PUBLIC_SUPABASE_URL)
       throw new Error("Run pnpm commercial:setup first.");
     assertLocal(local);
     const env = { ...process.env, ...local };
+    // Opt-in only: `dev-ai` runs the same local stack but with the real AI
+    // Gateway key from .env.local, so meal and label scans work. Every scan
+    // then spends real AI Gateway credits. Plain `dev` keeps the no-AI
+    // placeholder, which the scan routes now report as "AI scanning is off".
+    if (command === "dev-ai") {
+      const source = await optionalEnv(path.join(root, ".env.local"));
+      if (!source.AI_GATEWAY_API_KEY)
+        throw new Error("dev-ai needs AI_GATEWAY_API_KEY in .env.local.");
+      env.AI_GATEWAY_API_KEY = source.AI_GATEWAY_API_KEY;
+    }
     const commands = {
       dev: [
         path.join(root, "node_modules/next/dist/bin/next"),
@@ -191,10 +208,10 @@ try {
       portal: [path.join(root, "scripts/stripe-portal-config.mjs")],
       build: [path.join(root, "node_modules/next/dist/bin/next"), "build"],
     };
-    await run(commands[command], { env });
+    await run(commands[command === "dev-ai" ? "dev" : command], { env });
   } else {
     throw new Error(
-      "Usage: node scripts/commercial-local.mjs setup|dev|test|stripe|listen|seed|build|portal|stop",
+      "Usage: node scripts/commercial-local.mjs setup|dev|dev-ai|test|stripe|listen|seed|build|portal|stop",
     );
   }
 } catch (error) {

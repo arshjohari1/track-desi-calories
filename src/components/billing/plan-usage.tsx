@@ -72,7 +72,7 @@ export function ScanAllowance({
             {scanSlots.map((slot) => (
               <span
                 key={slot.id}
-                className={`h-1.5 flex-1 rounded-full ${slot.position < left ? "bg-primary" : "bg-muted"}`}
+                className={`h-1.5 flex-1 rounded-full ${slot.position < left ? "bg-gradient-to-r from-orange-500 to-orange-600" : "bg-muted"}`}
               />
             ))}
           </div>
