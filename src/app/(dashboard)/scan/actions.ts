@@ -8,6 +8,7 @@ import {
   MAX_MEAL_CALORIES,
   mealFieldError,
 } from "~/lib/meal-limits";
+import { resolveEatenAt } from "~/lib/meal-time-server";
 import { createClient } from "~/lib/supabase/server";
 
 export type LogMealResult = { ok: true } | { ok: false; error: string };
@@ -30,6 +31,8 @@ const logMealSchema = z.object({
   confidence: z.enum(["low", "medium", "high"]),
   assumptions: z.array(z.string()).max(20),
   tip: z.string().max(2000).nullable(),
+  /** When it was eaten (ISO); omitted or null means now. */
+  eatenAt: z.string().max(40).nullable().optional(),
 });
 
 export type LogMealInput = z.infer<typeof logMealSchema>;
@@ -55,8 +58,13 @@ export async function logMeal(input: LogMealInput): Promise<LogMealResult> {
   }
 
   const m = parsed.data;
+  const when = await resolveEatenAt(supabase, user.id, m.eatenAt);
+  if (!when.ok) return { ok: false, error: when.error };
+
   const { error } = await supabase.from("meals").insert({
     user_id: user.id,
+    // Undefined lets the column default (now) apply.
+    eaten_at: when.eatenAt,
     dish_name: m.dishName,
     serving_summary: m.servingSummary,
     cuisine: m.cuisine,
@@ -81,5 +89,6 @@ export async function logMeal(input: LogMealInput): Promise<LogMealResult> {
   // Refresh the tracker and history so the new meal shows up immediately.
   revalidatePath("/dashboard");
   revalidatePath("/logs");
+  revalidatePath("/trends");
   return { ok: true };
 }

@@ -5,9 +5,11 @@ import { BillingPanel } from "~/components/billing/billing-panel";
 import { ThemeToggle } from "~/components/theme-toggle";
 import type { PlanId } from "~/lib/billing/constants";
 import type { ScanUsage } from "~/lib/billing/scan-metering";
+import type { CalorieGoal } from "~/lib/calorie-goal";
 import type { Units } from "~/lib/units";
 import { cn } from "~/lib/utils";
 import { type AccountState, updateFullName } from "./actions";
+import { CalorieGoalForm } from "./calorie-goal-form";
 import { DeleteAccount } from "./delete-account";
 import { ProfileForm, type ProfileValues } from "./profile-form";
 
@@ -151,6 +153,7 @@ export function SettingsClient({
   defaultUnits,
   fullName,
   email,
+  calorieGoal,
   billing,
   initialTab = "account",
 }: {
@@ -158,6 +161,7 @@ export function SettingsClient({
   defaultUnits: Units;
   fullName: string;
   email: string;
+  calorieGoal: CalorieGoal & { recommended: number | null };
   billing: BillingInfo;
   initialTab?: Tab;
 }) {
@@ -212,7 +216,18 @@ export function SettingsClient({
             />
           )}
           {activeTab === "profile" && (
-            <ProfileForm profile={profile} defaultUnits={defaultUnits} />
+            <div className="space-y-8">
+              <ProfileForm
+                profile={profile}
+                defaultUnits={defaultUnits}
+                customGoal={calorieGoal.custom ? calorieGoal.target : null}
+              />
+              <CalorieGoalForm
+                target={calorieGoal.target}
+                custom={calorieGoal.custom}
+                recommended={calorieGoal.recommended}
+              />
+            </div>
           )}
           {activeTab === "billing" && <BillingPanel billing={billing} />}
         </div>

@@ -103,6 +103,24 @@ export async function fetchMeals(
   return (data as RawMeal[]).map(toMeal);
 }
 
+/**
+ * The fields the meal editor needs. Passing the whole Meal to the client would
+ * also ship its photo (a data URL up to 100 KB) a second time for every row.
+ */
+export function toEditableMeal(meal: Meal) {
+  return {
+    id: meal.id,
+    dishName: meal.dishName,
+    servingSummary: meal.servingSummary,
+    calories: meal.calories,
+    protein: meal.protein,
+    carbs: meal.carbs,
+    fat: meal.fat,
+    fiber: meal.fiber,
+    sugar: meal.sugar,
+  };
+}
+
 type MealCursor = { eatenAt: string; id: string };
 
 export function parseMealCursor(value: unknown): MealCursor | undefined {
@@ -300,16 +318,67 @@ export async function fetchMealDaySummaries(
   supabase: SupabaseClient,
   userId: string,
   timeZone: string,
-  opts: { limit?: number; since?: Date } = {},
+  opts: { since?: Date } = {},
 ): Promise<MealDaySummary[]> {
   if (!userId) return [];
 
+  // The database groups meals by day (meal_day_summaries migration), so every
+  // logged day comes back however long the history is. The API returns at
+  // most 1,000 rows per request, hence the paging.
+  const PAGE = 1000;
+  const days: {
+    day: string;
+    meal_count: number;
+    total_calories: number | string;
+  }[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .rpc("meal_day_summaries", {
+        p_time_zone: timeZone,
+        p_since: opts.since?.toISOString() ?? null,
+      })
+      .range(from, from + PAGE - 1);
+    // Most likely the migration isn't applied yet: use the older row-based
+    // grouping rather than showing an empty picker.
+    if (error || !data) {
+      return fetchDaySummariesFromRows(supabase, userId, timeZone, opts);
+    }
+    days.push(...data);
+    if (data.length < PAGE) break;
+  }
+
+  return days.flatMap((row) => {
+    const midnight = parseDateParam(row.day, timeZone);
+    if (!midnight) return [];
+    // Midday sits safely inside the day for the "Today"/"Yesterday" label.
+    const midday = new Date(midnight.getTime() + 12 * 60 * 60 * 1000);
+    return [
+      {
+        date: row.day,
+        label: formatDayLabel(midday, timeZone),
+        count: Number(row.meal_count) || 0,
+        total: Math.round(Number(row.total_calories) || 0),
+      },
+    ];
+  });
+}
+
+/**
+ * Fallback for before the meal_day_summaries migration: group the newest 500
+ * meals in the app. Older days drop out of the picker past that cap.
+ */
+async function fetchDaySummariesFromRows(
+  supabase: SupabaseClient,
+  userId: string,
+  timeZone: string,
+  opts: { since?: Date },
+): Promise<MealDaySummary[]> {
   let query = supabase
     .from("meals")
     .select("eaten_at, calories")
     .eq("user_id", userId)
     .order("eaten_at", { ascending: false })
-    .limit(opts.limit ?? 500);
+    .limit(500);
 
   // Free users only see recent days in the picker; premium passes no bound.
   if (opts.since) query = query.gte("eaten_at", opts.since.toISOString());

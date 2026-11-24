@@ -1,14 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { updatePassword } from "~/app/auth/actions";
-import {
-  AUTH_INPUT,
-  AUTH_SUBMIT,
-  AuthAlerts,
-  AuthShell,
-} from "~/components/auth-shell";
+import { AuthAlerts } from "~/components/auth-alerts";
+import { AUTH_INPUT, AUTH_SUBMIT, AuthShell } from "~/components/auth-shell";
+import { PasswordInput } from "~/components/password-input";
 import { SubmitButton } from "~/components/submit-button";
-import { authErrorMessage, authNoticeMessage } from "~/lib/auth-messages";
 import { createClient } from "~/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Choose a new password" };
@@ -39,7 +35,7 @@ export default async function ResetPasswordPage({
         accent="set."
         subtitle="Use your new password the next time you sign in."
       >
-        <AuthAlerts error={null} notice={authNoticeMessage(message)} />
+        <AuthAlerts notice={message} />
         <Link
           href="/dashboard"
           className={`${AUTH_SUBMIT} flex items-center justify-center`}
@@ -79,20 +75,19 @@ export default async function ResetPasswordPage({
       accent="password."
       subtitle={`For ${user.email ?? "your account"}.`}
     >
-      <AuthAlerts error={authErrorMessage(error)} notice={null} />
+      <AuthAlerts error={error} />
 
       <form action={updatePassword} className="space-y-4">
         <div className="space-y-1.5">
           <label htmlFor="password" className="text-sm font-medium">
             New password
           </label>
-          <input
+          <PasswordInput
             id="password"
             name="password"
-            type="password"
-            required
             minLength={6}
             autoComplete="new-password"
+            placeholder=""
             className={AUTH_INPUT}
           />
         </div>
@@ -100,13 +95,12 @@ export default async function ResetPasswordPage({
           <label htmlFor="confirmPassword" className="text-sm font-medium">
             Confirm new password
           </label>
-          <input
+          <PasswordInput
             id="confirmPassword"
             name="confirmPassword"
-            type="password"
-            required
             minLength={6}
             autoComplete="new-password"
+            placeholder=""
             className={AUTH_INPUT}
           />
         </div>

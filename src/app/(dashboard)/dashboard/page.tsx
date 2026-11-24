@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LogDishButton } from "~/app/(dashboard)/kitchen/log-dish-button";
+import { DeleteMealButton } from "~/app/(dashboard)/logs/delete-meal-button";
+import { EditMealButton } from "~/app/(dashboard)/logs/edit-meal-button";
 import { CheckoutReturn } from "~/components/billing/checkout-return";
 import { ScanAllowance } from "~/components/billing/plan-usage";
 import { CalorieRing } from "~/components/dashboard/calorie-ring";
@@ -26,10 +28,17 @@ import {
   parseDateParam,
   recentHistoryStart,
   startOfDay,
+  toDateParam,
 } from "~/lib/date";
 import { getCalorieStatus } from "~/lib/goal-status";
 import { fetchKitchenDishCount, fetchKitchenDishes } from "~/lib/kitchen";
-import { fetchMeals, sumCalories, sumMacros } from "~/lib/meals";
+import { mealDateBounds, toTimeInput } from "~/lib/meal-time";
+import {
+  fetchMeals,
+  sumCalories,
+  sumMacros,
+  toEditableMeal,
+} from "~/lib/meals";
 import { GOALS, type Goal } from "~/lib/onboarding";
 import { createClient } from "~/lib/supabase/server";
 import { getUserTimeZone } from "~/lib/timezone";
@@ -150,9 +159,18 @@ export default async function DashboardPage({
     ? undefined
     : recentHistoryStart(timeZone, FREE_HISTORY_DAYS);
   if (historyStart && selectedDay < historyStart) redirect("/logs");
+  // Nothing can be logged to a future day.
+  if (selectedDay > today) redirect("/dashboard");
 
   const dayEnd = endOfDay(timeZone, selectedDay);
   const isToday = selectedDay.getTime() === today.getTime();
+  const selectedKey = toDateParam(selectedDay, timeZone);
+  // Logging from a past day's view puts the meal on that day.
+  const scanHref = isToday ? "/scan" : `/scan?date=${selectedKey}`;
+  const manualHref = isToday
+    ? "/scan?mode=manual"
+    : `/scan?mode=manual&date=${selectedKey}`;
+  const bounds = mealDateBounds(timeZone, subscription.isPremium);
   const dayLabel = formatDayLabel(selectedDay, timeZone);
   // Always the calendar date, even for "Today", for the header eyebrow.
   const fullDate = selectedDay.toLocaleDateString(DISPLAY_LOCALE, {
@@ -321,14 +339,14 @@ export default async function DashboardPage({
                   and each half is a comfortable tap target. */}
                 <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
                   <Link
-                    href="/scan"
+                    href={scanHref}
                     className="btn-brand flex h-11 items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold sm:h-10 sm:px-5"
                   >
                     <UploadIcon className="size-4 shrink-0" />
                     Upload Photo
                   </Link>
                   <Link
-                    href="/scan?mode=manual"
+                    href={manualHref}
                     className="flex h-11 items-center justify-center gap-2 rounded-full border border-border bg-background/60 px-4 text-sm font-medium transition-colors hover:border-foreground/25 hover:bg-muted sm:h-10 sm:px-5"
                   >
                     <PlusIcon className="size-4 shrink-0" />
@@ -443,7 +461,25 @@ export default async function DashboardPage({
             {dayMeals.length > 0 ? (
               <div className="divide-y divide-border">
                 {dayMeals.map((meal) => (
-                  <MealRow key={meal.id} meal={meal} timeZone={timeZone} />
+                  <MealRow
+                    key={meal.id}
+                    meal={meal}
+                    timeZone={timeZone}
+                    action={
+                      <div className="flex items-center gap-0.5">
+                        <EditMealButton
+                          meal={toEditableMeal(meal)}
+                          date={toDateParam(new Date(meal.eatenAt), timeZone)}
+                          time={toTimeInput(new Date(meal.eatenAt), timeZone)}
+                          bounds={bounds}
+                        />
+                        <DeleteMealButton
+                          mealId={meal.id}
+                          dishName={meal.dishName}
+                        />
+                      </div>
+                    }
+                  />
                 ))}
               </div>
             ) : (
@@ -562,6 +598,7 @@ export default async function DashboardPage({
                         dishId={dish.id}
                         servingSummary={null}
                         size="sm"
+                        day={isToday ? undefined : selectedKey}
                       />
                     </div>
                   </div>

@@ -87,8 +87,8 @@ export default async function KitchenPage() {
       </div>
 
       <p className="mt-6 text-center text-xs text-muted-foreground">
-        Each dish stores the macros from the day you scanned it, for the portion
-        shown. Eating a very different amount? Scan it instead.
+        Each dish stores the macros for the portion shown. Ate more or less?
+        Pick a portion before logging, or tap the pencil to edit the dish.
       </p>
     </div>
   );

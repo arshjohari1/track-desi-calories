@@ -2,14 +2,15 @@ import { SpiceIcon } from "~/components/dashboard/icons";
 import type { KitchenDish } from "~/lib/kitchen";
 import { withOccurrenceKeys } from "~/lib/utils";
 import { DeleteDishButton } from "./delete-dish-button";
-import { LogDishButton } from "./log-dish-button";
+import { EditDishButton } from "./edit-dish-button";
+import { KitchenLogControls } from "./kitchen-log-controls";
 
 /**
- * One saved dish: the snapshot as it was scanned, plus a one-tap re-log.
+ * One saved dish: the snapshot as it was scanned, a portion picker and a
+ * one-tap re-log, plus edit (rename, fix numbers) and remove.
  *
- * Both kinds of context are read-only — they explain *why* these numbers are
- * what they are, they aren't controls. Changing one would mean re-estimating,
- * which is what "Scan instead" is for.
+ * The prep answers and assumptions below are read-only: they explain *why*
+ * these numbers are what they are. The pencil edits the numbers themselves.
  *
  * They render differently because they read differently. Prep answers are short
  * fragments ("Ghee", "2 rotis") that scan well as chips. Assumptions — all a
@@ -58,7 +59,22 @@ export function KitchenDishCard({ dish }: { dish: KitchenDish }) {
           </p>
         </div>
 
-        <DeleteDishButton dishId={dish.id} name={dish.name} />
+        <div className="flex shrink-0 items-start">
+          <EditDishButton
+            dish={{
+              id: dish.id,
+              name: dish.name,
+              servingSummary: dish.servingSummary,
+              calories: dish.calories,
+              protein: dish.protein,
+              carbs: dish.carbs,
+              fat: dish.fat,
+              fiber: dish.fiber,
+              sugar: dish.sugar,
+            }}
+          />
+          <DeleteDishButton dishId={dish.id} name={dish.name} />
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
@@ -103,7 +119,11 @@ export function KitchenDishCard({ dish }: { dish: KitchenDish }) {
       )}
 
       <div className="mt-auto pt-1">
-        <LogDishButton dishId={dish.id} servingSummary={dish.servingSummary} />
+        <KitchenLogControls
+          dishId={dish.id}
+          servingSummary={dish.servingSummary}
+          calories={dish.calories}
+        />
       </div>
 
       {dish.timesLogged > 0 && (

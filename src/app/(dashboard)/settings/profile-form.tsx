@@ -29,9 +29,12 @@ export type ProfileValues = {
 export function ProfileForm({
   profile,
   defaultUnits,
+  customGoal,
 }: {
   profile: ProfileValues;
   defaultUnits: Units;
+  /** The user's own goal, if they set one; saving here then leaves it alone. */
+  customGoal: number | null;
 }) {
   const [state, formAction, isPending] = useActionState<ProfileState, FormData>(
     updateProfile,
@@ -166,7 +169,9 @@ export function ProfileForm({
             Saved
             {typeof state.dailyCalorieTarget === "number"
               ? ` — your daily goal is now ${state.dailyCalorieTarget.toLocaleString()} kcal. Your dashboard is updated.`
-              : "."}
+              : state.customGoalKept
+                ? ". Your custom daily goal stays as it is."
+                : "."}
           </p>
         )}
 
@@ -375,7 +380,9 @@ export function ProfileForm({
         {estimate && (
           <div className="rounded-lg border border-orange-600/30 bg-orange-600/5 px-4 py-3 text-center">
             <p className="text-xs text-muted-foreground">
-              Your estimated daily goal
+              {customGoal !== null
+                ? `Recommended goal (you're using a custom ${customGoal.toLocaleString()} kcal)`
+                : "Your estimated daily goal"}
             </p>
             <p className="text-2xl font-bold text-orange-600">
               {estimate.toLocaleString()}{" "}

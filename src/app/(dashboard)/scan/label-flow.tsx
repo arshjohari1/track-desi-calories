@@ -1,18 +1,16 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
-import {
-  CheckIcon,
-  LabelIcon,
-  LogsIcon,
-  PlusIcon,
-  UploadIcon,
-} from "~/components/dashboard/icons";
+import { LabelIcon, PlusIcon, UploadIcon } from "~/components/dashboard/icons";
 import { SaveToKitchenButton } from "~/components/dashboard/save-to-kitchen-button";
 import { ScanCooldownCard } from "~/components/dashboard/scan-cooldown-card";
 import { ScanLimitCard } from "~/components/dashboard/scan-limit-card";
 import { dropZoneClass, Viewfinder } from "~/components/dashboard/viewfinder";
+import { LoggedCard } from "~/components/meals/logged-card";
+import {
+  MealTimeField,
+  mealTimeInFuture,
+} from "~/components/meals/meal-time-field";
 import { withNetworkFallback } from "~/lib/action-client";
 import {
   type AmountInput,
@@ -29,6 +27,11 @@ import {
   MAX_MEAL_CALORIES,
   withinMealLimits,
 } from "~/lib/meal-limits";
+import {
+  type MealDateBounds,
+  type MealTime,
+  mealTimeToIso,
+} from "~/lib/meal-time";
 import {
   dataUrlToThumbnail,
   fileToCompressedDataUrl,
@@ -105,9 +108,14 @@ function limitDecimals(value: string, places = 2): string {
 
 export function LabelFlow({
   needsPayment = false,
+  bounds,
+  initialMealTime,
 }: {
   /** A renewal failed: point the scan-limit card at billing. */
   needsPayment?: boolean;
+  bounds: MealDateBounds;
+  /** Pre-picked day when arriving from a past day on the dashboard. */
+  initialMealTime: MealTime;
 }) {
   const [step, setStep] = useState<Step>("upload");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
@@ -140,6 +148,8 @@ export function LabelFlow({
 
   const [logState, setLogState] = useState<LogState>("idle");
   const [logError, setLogError] = useState<string | null>(null);
+  const [mealTime, setMealTime] = useState<MealTime>(initialMealTime);
+  const timeInFuture = mealTimeInFuture(mealTime, bounds.today);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const amountInputRef = useRef<HTMLInputElement>(null);
@@ -350,6 +360,7 @@ export function LabelFlow({
         }).`,
       ].slice(0, 20),
       tip: null,
+      eatenAt: mealTimeToIso(mealTime),
     });
     if (result.ok) {
       setLogState("saved");
@@ -750,80 +761,63 @@ export function LabelFlow({
           )}
 
           {logState === "saved" ? (
-            <div className="flex flex-col gap-3 rounded-xl border border-green-600/30 bg-green-600/5 p-5">
-              <div className="flex items-center gap-2 font-semibold text-green-700 dark:text-green-400">
-                <CheckIcon className="size-5" />
-                Logged to your day
-              </div>
-              <p className="text-sm text-muted-foreground">
-                {scaled.calories.toLocaleString()} kcal added to today’s total.
-                It’s in your recent meals and logs now.
-              </p>
-              <div className="flex flex-wrap gap-3 pt-1">
-                <Link
-                  href="/dashboard"
-                  className="rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700"
+            <LoggedCard
+              calories={scaled.calories}
+              mealTime={mealTime}
+              bounds={bounds}
+              anotherLabel="Add another"
+              anotherIcon={<LabelIcon className="size-4" />}
+              onAnother={reset}
+            />
+          ) : (
+            <>
+              <MealTimeField
+                value={mealTime}
+                onChange={setMealTime}
+                bounds={bounds}
+              />
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleLog}
+                  disabled={
+                    logState === "saving" ||
+                    scaled.calories <= 0 ||
+                    !scaledWithinLimits ||
+                    timeInFuture
+                  }
+                  className="flex items-center gap-2 rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  View dashboard
-                </Link>
-                <Link
-                  href="/logs"
-                  className="flex items-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted"
-                >
-                  <LogsIcon className="size-4" />
-                  Open logs
-                </Link>
+                  {logState === "saving" ? (
+                    <>
+                      <Spinner onBrand />
+                      Logging…
+                    </>
+                  ) : (
+                    <>
+                      <PlusIcon className="size-4" />
+                      Log this meal
+                    </>
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={reset}
                   className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
-                  <LabelIcon className="size-4" />
-                  Add another
+                  <UploadIcon className="size-4" />
+                  Scan another label
                 </button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={handleLog}
-                disabled={
-                  logState === "saving" ||
-                  scaled.calories <= 0 ||
-                  !scaledWithinLimits
-                }
-                className="flex items-center gap-2 rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {logState === "saving" ? (
-                  <>
-                    <Spinner onBrand />
-                    Logging…
-                  </>
-                ) : (
-                  <>
-                    <PlusIcon className="size-4" />
-                    Log this meal
-                  </>
+                {!scaledWithinLimits && (
+                  <p className="w-full text-xs font-medium text-red-600 dark:text-red-400">
+                    That amount is more than one entry can hold (
+                    {MAX_MEAL_CALORIES.toLocaleString("en-US")} kcal,{" "}
+                    {MAX_MACRO_GRAMS.toLocaleString("en-US")} g of each macro).
+                    Check the amount or the label values for a typo.
+                  </p>
                 )}
-              </button>
-              <button
-                type="button"
-                onClick={reset}
-                className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <UploadIcon className="size-4" />
-                Scan another label
-              </button>
-              {!scaledWithinLimits && (
-                <p className="w-full text-xs font-medium text-red-600 dark:text-red-400">
-                  That amount is more than one entry can hold (
-                  {MAX_MEAL_CALORIES.toLocaleString("en-US")} kcal,{" "}
-                  {MAX_MACRO_GRAMS.toLocaleString("en-US")} g of each macro).
-                  Check the amount or the label values for a typo.
-                </p>
-              )}
-            </div>
+              </div>
+            </>
           )}
 
           {/* Packaged foods are the most repeated things people log, so saving

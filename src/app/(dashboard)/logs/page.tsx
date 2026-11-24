@@ -6,16 +6,19 @@ import { MealRow } from "~/components/dashboard/meal-row";
 import { SaveToKitchenButton } from "~/components/dashboard/save-to-kitchen-button";
 import { FREE_HISTORY_DAYS } from "~/lib/billing/constants";
 import { fetchSubscription } from "~/lib/billing/subscription";
-import { recentHistoryStart } from "~/lib/date";
+import { recentHistoryStart, toDateParam } from "~/lib/date";
+import { mealDateBounds, toTimeInput } from "~/lib/meal-time";
 import {
   fetchDayTotals,
   fetchMealPage,
   groupMealsByDay,
   parseMealCursor,
+  toEditableMeal,
 } from "~/lib/meals";
 import { createClient } from "~/lib/supabase/server";
 import { getUserTimeZone } from "~/lib/timezone";
 import { DeleteMealButton } from "./delete-meal-button";
+import { EditMealButton } from "./edit-meal-button";
 
 export const metadata: Metadata = { title: "Logs" };
 
@@ -40,6 +43,8 @@ export default async function LogsPage({
   const since = subscription.isPremium
     ? undefined
     : recentHistoryStart(timeZone, FREE_HISTORY_DAYS);
+  // Days a meal can be moved to when edited.
+  const bounds = mealDateBounds(timeZone, subscription.isPremium);
 
   const meals = await fetchMealPage(supabase, user.id, {
     since,
@@ -144,6 +149,12 @@ export default async function LogsPage({
                     timeZone={timeZone}
                     action={
                       <div className="flex items-center gap-0.5">
+                        <EditMealButton
+                          meal={toEditableMeal(meal)}
+                          date={toDateParam(new Date(meal.eatenAt), timeZone)}
+                          time={toTimeInput(new Date(meal.eatenAt), timeZone)}
+                          bounds={bounds}
+                        />
                         <SaveToKitchenButton
                           variant="icon"
                           defaultName={meal.dishName}

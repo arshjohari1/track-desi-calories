@@ -6,11 +6,10 @@
  */
 
 export const AUTH_ERRORS = {
-  invalid_credentials:
-    "That email and password don't match. Try again, or reset your password.",
+  invalid_credentials: "That email and password don't match an account.",
   email_not_confirmed:
     "Confirm your email first. Check your inbox for the link we sent.",
-  user_exists: "An account with that email already exists. Sign in instead.",
+  user_exists: "An account with that email already exists.",
   weak_password: "That password is too weak. Try a longer one.",
   same_password: "Choose a password that's different from your current one.",
   password_mismatch: "Those passwords don't match. Try again.",
@@ -21,10 +20,32 @@ export const AUTH_ERRORS = {
     "That sign-in link didn't work. It may have expired, so please try again.",
   link_expired:
     "Your password reset link has expired. Request a new one below.",
+  unavailable:
+    "We can't reach the sign-in service right now. Please try again in a moment.",
   unknown: "Something went wrong. Please try again.",
 } as const;
 
 export type AuthErrorCode = keyof typeof AUTH_ERRORS;
+
+/** The next step to offer alongside an error, as a link. */
+export const AUTH_ERROR_ACTIONS: Partial<
+  Record<AuthErrorCode, { label: string; href: string }>
+> = {
+  invalid_credentials: {
+    label: "Reset your password",
+    href: "/forgot-password",
+  },
+  user_exists: { label: "Sign in instead", href: "/login" },
+  link_expired: { label: "Request a new link", href: "/forgot-password" },
+};
+
+/** A code from the URL or a form result, narrowed to a known one. */
+export function toAuthErrorCode(
+  code: string | undefined,
+): AuthErrorCode | null {
+  if (!code) return null;
+  return Object.hasOwn(AUTH_ERRORS, code) ? (code as AuthErrorCode) : "unknown";
+}
 
 export const AUTH_NOTICES = {
   check_email: "Check your email to confirm your account, then sign in.",
@@ -39,7 +60,19 @@ export type AuthNoticeCode = keyof typeof AUTH_NOTICES;
 export function authErrorCode(error: {
   code?: string;
   status?: number;
+  name?: string;
 }): AuthErrorCode {
+  // Supabase Auth didn't answer at all (down, unreachable, gateway error).
+  // Saying so beats a generic "something went wrong" that reads like a bug.
+  if (
+    error.name === "AuthRetryableFetchError" ||
+    error.status === 0 ||
+    error.status === 502 ||
+    error.status === 503 ||
+    error.status === 504
+  ) {
+    return "unavailable";
+  }
   switch (error.code) {
     case "invalid_credentials":
       return "invalid_credentials";

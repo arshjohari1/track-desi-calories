@@ -3,7 +3,9 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { fetchScanUsage } from "~/lib/billing/scan-metering";
 import { fetchSubscription } from "~/lib/billing/subscription";
+import { fetchCalorieGoal } from "~/lib/calorie-goal-server";
 import { fetchKitchenDishCount } from "~/lib/kitchen";
+import { calculateDailyCalorieTarget } from "~/lib/onboarding";
 import { createClient } from "~/lib/supabase/server";
 import { getUserTimeZone } from "~/lib/timezone";
 import { DEFAULT_UNITS, isValidUnits, UNITS_COOKIE } from "~/lib/units";
@@ -41,11 +43,12 @@ export default async function SettingsPage({
 
   const subscription = await fetchSubscription(supabase, user.id);
   const timeZone = await getUserTimeZone();
-  const [scanUsage, kitchenCount] = await Promise.all([
+  const [scanUsage, kitchenCount, calorieGoal] = await Promise.all([
     subscription.unlimitedScans
       ? null
       : fetchScanUsage(supabase, user.id, timeZone),
     subscription.isPremium ? 0 : fetchKitchenDishCount(supabase, user.id),
+    fetchCalorieGoal(supabase, user.id),
   ]);
   const { tab } = await searchParams;
   const initialTab =
@@ -79,6 +82,10 @@ export default async function SettingsPage({
       defaultUnits={defaultUnits}
       fullName={fullName}
       email={email}
+      calorieGoal={{
+        ...calorieGoal,
+        recommended: calculateDailyCalorieTarget(values),
+      }}
       billing={{
         isChallengeEdition: subscription.isChallengeEdition,
         isPremium: subscription.isPremium,

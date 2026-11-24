@@ -2,7 +2,7 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { authErrorCode } from "~/lib/auth-messages";
+import { type AuthErrorCode, authErrorCode } from "~/lib/auth-messages";
 import { createClient } from "~/lib/supabase/server";
 
 function field(formData: FormData, name: string): string {
@@ -30,21 +30,32 @@ async function callbackUrl(next?: string): Promise<string | undefined> {
   return url.toString();
 }
 
-export async function login(formData: FormData) {
+/**
+ * What the sign-in and sign-up forms get back on failure: an error code (shown
+ * via the fixed messages in auth-messages) and the email they typed, so the
+ * form keeps it instead of making them retype it. Success redirects instead.
+ */
+export type AuthFormState = { error?: AuthErrorCode; email?: string };
+
+export async function login(
+  _prevState: AuthFormState,
+  formData: FormData,
+): Promise<AuthFormState> {
   const supabase = await createClient();
   const email = field(formData, "email").trim();
   const password = field(formData, "password");
 
   const { error } = await supabase.auth.signInWithPassword({ email, password });
 
-  if (error) {
-    redirect(`/login?error=${authErrorCode(error)}`);
-  }
+  if (error) return { error: authErrorCode(error), email };
 
   redirect("/dashboard");
 }
 
-export async function signup(formData: FormData) {
+export async function signup(
+  _prevState: AuthFormState,
+  formData: FormData,
+): Promise<AuthFormState> {
   const supabase = await createClient();
   const email = field(formData, "email").trim();
   const password = field(formData, "password");
@@ -57,9 +68,7 @@ export async function signup(formData: FormData) {
     options: { emailRedirectTo: await callbackUrl("/dashboard") },
   });
 
-  if (error) {
-    redirect(`/signup?error=${authErrorCode(error)}`);
-  }
+  if (error) return { error: authErrorCode(error), email };
 
   if (!data.session) {
     redirect("/login?message=check_email");
@@ -81,7 +90,11 @@ export async function requestPasswordReset(formData: FormData) {
   if (error) {
     const code = authErrorCode(error);
     // Only errors that say nothing about whether the account exists.
-    if (code === "rate_limited" || code === "invalid_email") {
+    if (
+      code === "rate_limited" ||
+      code === "invalid_email" ||
+      code === "unavailable"
+    ) {
       redirect(`/forgot-password?error=${code}`);
     }
     console.error("[auth/reset-request]", error);

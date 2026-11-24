@@ -6,7 +6,11 @@ import {
   LockIcon,
   TrendsIcon,
 } from "~/components/dashboard/icons";
+import { CountUp } from "~/components/motion/count-up";
+import { SpotlightCard } from "~/components/motion/spotlight-card";
+import { type TrendDay, TrendsChart } from "~/components/trends/trends-chart";
 import { fetchSubscription } from "~/lib/billing/subscription";
+import { fetchCalorieGoal } from "~/lib/calorie-goal-server";
 import {
   endOfDay,
   parseDateParam,
@@ -14,7 +18,9 @@ import {
   startOfDay,
   toDateParam,
 } from "~/lib/date";
+import { getCalorieStatus } from "~/lib/goal-status";
 import { fetchMealBatches } from "~/lib/meals";
+import type { Goal } from "~/lib/onboarding";
 import { createClient } from "~/lib/supabase/server";
 import { getUserTimeZone } from "~/lib/timezone";
 
@@ -22,14 +28,28 @@ export const metadata: Metadata = { title: "Trends" };
 
 const WINDOW_DAYS = 30;
 
-type DayPoint = { key: string; calories: number };
-
-function Stat({ label, value }: { label: string; value: string }) {
+/** A headline number that counts up as it scrolls into view. */
+function Stat({
+  label,
+  value,
+  suffix,
+}: {
+  label: string;
+  value: number;
+  suffix?: string;
+}) {
   return (
-    <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+    <SpotlightCard className="rounded-xl border border-border bg-card p-4 shadow-sm">
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 text-2xl font-bold tracking-tight">{value}</p>
-    </div>
+      <p className="mt-1 text-2xl font-bold tracking-tight">
+        <CountUp to={value} duration={1.2} />
+        {suffix && (
+          <span className="ml-1 text-sm font-medium text-muted-foreground">
+            {suffix}
+          </span>
+        )}
+      </p>
+    </SpotlightCard>
   );
 }
 
@@ -132,15 +152,32 @@ export default async function TrendsPage() {
     }
   }
 
+  const [{ target: goal }, { data: profile }] = await Promise.all([
+    fetchCalorieGoal(supabase, userId),
+    supabase.from("profiles").select("goal").eq("id", userId).maybeSingle(),
+  ]);
+  const goalType = (profile?.goal as Goal | null) ?? null;
+
   // Ordered oldest → newest across the whole window, so gaps show as empty bars.
-  const series: DayPoint[] = dayKeys.map((key) => ({
-    key,
-    calories: Math.round(byDay.get(key)?.calories ?? 0),
-  }));
+  const series: TrendDay[] = dayKeys.map((key) => {
+    const a = byDay.get(key);
+    const calories = Math.round(a?.calories ?? 0);
+    return {
+      key,
+      calories,
+      meals: a?.count ?? 0,
+      protein: a?.protein ?? 0,
+      carbs: a?.carbs ?? 0,
+      fat: a?.fat ?? 0,
+      status:
+        goal && a ? getCalorieStatus(goalType, goal, calories).state : null,
+    };
+  });
 
   const loggedDays = [...byDay.values()];
   const daysLogged = loggedDays.length;
-  const maxCalories = Math.max(1, ...series.map((d) => d.calories));
+  const daysOnGoal = series.filter((d) => d.status === "on-target").length;
+  const peakCalories = Math.max(0, ...series.map((d) => d.calories));
 
   const avg = (pick: (a: Agg) => number) =>
     daysLogged === 0
@@ -193,42 +230,47 @@ export default async function TrendsPage() {
         </a>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <Stat label="Avg calories / day" value={avgCalories.toLocaleString()} />
-        <Stat label="Days logged" value={`${daysLogged} / ${WINDOW_DAYS}`} />
-        <Stat label="Meals logged" value={totalMeals.toLocaleString()} />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Stat label="Avg calories / day" value={avgCalories} />
+        <Stat
+          label="Days logged"
+          value={daysLogged}
+          suffix={`/ ${WINDOW_DAYS}`}
+        />
+        <Stat label="Meals logged" value={totalMeals} />
+        {goal ? (
+          <Stat
+            label="Days on goal"
+            value={daysOnGoal}
+            suffix={`/ ${daysLogged}`}
+          />
+        ) : (
+          <Stat label="Peak day" value={peakCalories} suffix="kcal" />
+        )}
       </div>
 
       {/* Daily calories chart */}
       <div className="mt-6 rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
-        <div className="flex items-center justify-between">
+        <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-semibold">Daily calories</h2>
           <span className="text-xs text-muted-foreground">
-            peak {maxCalories.toLocaleString()} kcal
+            {goal
+              ? `Goal ${goal.toLocaleString()} kcal · tap a day for details`
+              : "Tap a day for details"}
           </span>
         </div>
-        {/* Bars grow in left to right; hovering one dims the rest. Faint
-            quarter gridlines sit behind them. */}
-        <div className="group/chart relative mt-5 flex h-48 items-end gap-[3px] bg-[linear-gradient(to_top,color-mix(in_oklch,var(--foreground)_7%,transparent)_1px,transparent_1px)] bg-[size:100%_25%]">
-          {series.map((d, i) => (
-            <div
-              key={d.key}
-              title={`${d.key}: ${d.calories.toLocaleString()} kcal`}
-              className="group flex h-full flex-1 items-end"
+        <TrendsChart days={series} goal={goal} />
+        {!goal && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            <Link
+              href="/settings?tab=profile"
+              className="font-medium text-foreground underline underline-offset-4"
             >
-              <div
-                className="w-full origin-bottom rounded-t-md bg-gradient-to-t from-orange-700 via-orange-500 to-[var(--turmeric)] transition-[opacity,filter] duration-300 group-hover:brightness-110 group-hover/chart:opacity-45 group-hover:!opacity-100"
-                style={{
-                  height: `${Math.max(d.calories === 0 ? 0 : 4, (d.calories / maxCalories) * 100)}%`,
-                  animation: `bar-rise 0.9s cubic-bezier(0.16,1,0.3,1) ${i * 0.02}s both`,
-                }}
-              />
-            </div>
-          ))}
-        </div>
-        <p className="mt-2 text-xs text-muted-foreground">
-          Oldest to newest · hover a bar for the day&apos;s total
-        </p>
+              Set a daily goal
+            </Link>{" "}
+            to see it on the chart.
+          </p>
+        )}
       </div>
 
       {/* Average macros */}

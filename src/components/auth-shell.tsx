@@ -9,37 +9,6 @@ export const AUTH_INPUT =
 export const AUTH_SUBMIT =
   "btn-brand h-12 w-full rounded-full px-4 text-sm font-semibold disabled:cursor-wait disabled:opacity-70";
 
-/** Error and notice banners for the auth forms. Text comes from fixed
- * lookups in `~/lib/auth-messages`, never straight from the URL. */
-export function AuthAlerts({
-  error,
-  notice,
-}: {
-  error: string | null;
-  notice: string | null;
-}) {
-  return (
-    <>
-      {notice && (
-        <p
-          role="status"
-          className="rounded-lg border border-border bg-muted px-4 py-3 text-sm"
-        >
-          {notice}
-        </p>
-      )}
-      {error && (
-        <p
-          role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600 dark:border-red-800 dark:bg-red-950 dark:text-red-400"
-        >
-          {error}
-        </p>
-      )}
-    </>
-  );
-}
-
 /**
  * Split-screen frame for /login and /signup: the form on the left, and on large
  * screens a brand stage on the right — a real result screen tipped in 3D with

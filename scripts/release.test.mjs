@@ -408,7 +408,7 @@ test("signup handles both immediate sessions and email confirmation", async () =
     const data = new FormData();
     data.set("email", "test@example.com");
     data.set("password", "test-only");
-    await assert.rejects(actions.signup(data), (error) =>
+    await assert.rejects(actions.signup({}, data), (error) =>
       session
         ? error.message === "/dashboard"
         : error.message === "/login?message=check_email",
@@ -436,6 +436,10 @@ test("auth pages only show fixed messages, never text from the URL", async () =>
   );
   assert.equal(authErrorCode({ code: "email_exists" }), "user_exists");
   assert.equal(authErrorCode({ status: 429 }), "rate_limited");
+  assert.equal(
+    authErrorCode({ name: "AuthRetryableFetchError", status: 0 }),
+    "unavailable",
+  );
   assert.equal(authErrorCode({ code: "something_new" }), "unknown");
 
   const actions = loadSource("src/app/auth/actions.ts", {
@@ -458,10 +462,12 @@ test("auth pages only show fixed messages, never text from the URL", async () =>
   const data = new FormData();
   data.set("email", "test@example.com");
   data.set("password", "wrong");
-  await assert.rejects(
-    actions.login(data),
-    (error) => error.message === "/login?error=invalid_credentials",
-  );
+  // A failed sign-in stays on the form with a code and the typed email, never
+  // the provider's own message text.
+  const result = await actions.login({}, data);
+  assert.equal(result.error, "invalid_credentials");
+  assert.equal(result.email, "test@example.com");
+  assert.ok(!JSON.stringify(result).includes(crafted));
 });
 
 test("Trends dates stay consecutive through California daylight-saving changes", () => {
@@ -644,7 +650,12 @@ test("private pages redirect an expired session before rendering data or a paywa
     "~/components/dashboard/meal-row",
     "~/components/motion/count-up",
     "~/components/dashboard/save-to-kitchen-button",
+    "~/components/motion/spotlight-card",
+    "~/components/trends/trends-chart",
+    "~/app/(dashboard)/logs/delete-meal-button",
+    "~/app/(dashboard)/logs/edit-meal-button",
     "./delete-meal-button",
+    "./edit-meal-button",
     "./kitchen-dish-card",
     "./label-flow",
     "./manual-flow",
@@ -1168,4 +1179,221 @@ test("legal pages stay marked as drafts until their effective date and law are s
     site.LEGAL_IS_DRAFT,
     site.LEGAL.effectiveDate === null || site.LEGAL.governingState === null,
   );
+});
+
+// A stand-in for a Supabase query builder: every method chains, and awaiting
+// it resolves to whatever `resolve(calls)` returns for the calls it recorded.
+function fakeQuery(resolve) {
+  const calls = [];
+  const query = new Proxy(
+    {},
+    {
+      get(_target, method) {
+        if (method === "then") {
+          return (onFulfilled) => onFulfilled(resolve(calls));
+        }
+        return (...args) => {
+          calls.push([method, ...args]);
+          return query;
+        };
+      },
+    },
+  );
+  return query;
+}
+
+function callArg(calls, method) {
+  return calls.find(([name]) => name === method)?.[1];
+}
+
+const timeOverrides = (isPremium) => ({
+  "~/lib/billing/subscription": {
+    fetchSubscription: async () => ({ isPremium }),
+  },
+  "~/lib/timezone": { getUserTimeZone: async () => "UTC" },
+});
+
+test("portions scale, round, and describe the amount eaten", () => {
+  const portion = loadSource("src/lib/portion.ts");
+  assert.equal(portion.formatPortion(0.5), "½");
+  assert.equal(portion.formatPortion(1.5), "1½");
+  assert.equal(portion.formatPortion(0.75), "¾");
+  assert.equal(portion.formatPortion(2), "2");
+  assert.equal(portion.formatPortion(1.3), "1.3");
+  const scaled = portion.scaleNutrition(
+    { calories: 333, protein: 10.04, carbs: 41, fat: 7.5, fiber: 3, sugar: 2 },
+    1.5,
+  );
+  assert.equal(scaled.calories, 500);
+  assert.equal(scaled.protein, 15.1);
+  assert.equal(scaled.fat, 11.3);
+  assert.equal(portion.describePortion("1 bowl", 1.5), "1½ × 1 bowl");
+  assert.equal(portion.describePortion(null, 2), "2 × 1 serving");
+  assert.equal(portion.describePortion("1 bowl", 1), "1 bowl");
+  for (const bad of [0, -1, 10.5, Number.NaN]) {
+    assert.equal(portion.isValidPortion(bad), false);
+  }
+  assert.equal(portion.isValidPortion(10), true);
+});
+
+test("manual entry derives calories from macros and flags likely typos", () => {
+  const { caloriesFromMacros, caloriesLookOff } = loadSource(
+    "src/lib/macro-calories.ts",
+  );
+  // 4 kcal/g protein and carbs, 9 kcal/g fat.
+  assert.equal(
+    caloriesFromMacros({ protein: 20, carbs: 30, fat: 10, fiber: 0 }),
+    290,
+  );
+  // Fiber inside the carbs counts 2 kcal/g instead of 4.
+  assert.equal(
+    caloriesFromMacros({ protein: 20, carbs: 30, fat: 10, fiber: 5 }),
+    280,
+  );
+  // Fiber can never count for more than the carbs it's part of.
+  assert.equal(
+    caloriesFromMacros({ protein: 0, carbs: 2, fat: 0, fiber: 10 }),
+    4,
+  );
+  assert.equal(caloriesLookOff(500, 290), true);
+  assert.equal(caloriesLookOff(300, 290), false);
+  assert.equal(caloriesLookOff(0, 290), false);
+});
+
+test("meals log to earlier days but never the future, and free accounts stay within their window", async () => {
+  const { mealDateBounds, dayInBounds } = loadSource("src/lib/meal-time.ts");
+  const now = new Date("2026-11-24T10:00:00Z");
+  const free = mealDateBounds("UTC", false, now);
+  assert.deepEqual({ ...free }, { today: "2026-11-24", min: "2026-11-11" });
+  assert.equal(mealDateBounds("UTC", true, now).min, null);
+  assert.equal(dayInBounds("2026-11-11", free), true);
+  assert.equal(dayInBounds("2026-11-10", free), false);
+  assert.equal(dayInBounds("2026-11-25", free), false);
+
+  const day = 86_400_000;
+  const ago = (ms) => new Date(Date.now() - ms).toISOString();
+  const freeTime = loadSource(
+    "src/lib/meal-time-server.ts",
+    timeOverrides(false),
+  );
+  const premiumTime = loadSource(
+    "src/lib/meal-time-server.ts",
+    timeOverrides(true),
+  );
+  assert.deepEqual(
+    { ...(await freeTime.resolveEatenAt({}, "u", null)) },
+    {
+      ok: true,
+      eatenAt: undefined,
+    },
+  );
+  assert.equal((await freeTime.resolveEatenAt({}, "u", ago(3 * day))).ok, true);
+  assert.match(
+    (await freeTime.resolveEatenAt({}, "u", ago(-60 * 60 * 1000))).error,
+    /future/,
+  );
+  assert.match(
+    (await freeTime.resolveEatenAt({}, "u", ago(30 * day))).error,
+    /14 days/,
+  );
+  assert.equal(
+    (await premiumTime.resolveEatenAt({}, "u", ago(400 * day))).ok,
+    true,
+  );
+  assert.equal(
+    (await premiumTime.resolveEatenAt({}, "u", "not a date")).ok,
+    false,
+  );
+});
+
+test("editing a meal checks the numbers and the time before saving", async () => {
+  let saved;
+  const client = {
+    auth: { getUser: async () => ({ data: { user: { id: "user-1" } } }) },
+    from: () =>
+      fakeQuery((calls) => {
+        saved = callArg(calls, "update");
+        return { data: [{ id: "x" }], error: null };
+      }),
+  };
+  const actions = loadSource("src/app/(dashboard)/logs/actions.ts", {
+    ...timeOverrides(false),
+    "next/cache": { revalidatePath() {} },
+    "~/lib/supabase/server": { createClient: async () => client },
+  });
+  const meal = {
+    id: "5f0c7a52-2f6d-4f39-9d55-0d5a1c1f6a10",
+    name: "  Rajma chawal ",
+    servingSummary: "",
+    calories: 550,
+    protein: 22,
+    carbs: 80,
+    fat: 14,
+    fiber: 12,
+    sugar: 4,
+    eatenAt: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+  };
+
+  const tooBig = await actions.updateMeal({ ...meal, calories: 30_000 });
+  assert.match(tooBig.error, /Calories must be between/);
+  const future = await actions.updateMeal({
+    ...meal,
+    eatenAt: new Date(Date.now() + 3_600_000).toISOString(),
+  });
+  assert.match(future.error, /future/);
+  assert.equal(saved, undefined);
+
+  assert.equal((await actions.updateMeal(meal)).ok, true);
+  assert.equal(saved.dish_name, "Rajma chawal");
+  assert.equal(saved.serving_summary, null);
+  assert.equal(saved.eaten_at, meal.eatenAt);
+});
+
+test("Kitchen re-logs scale the stored dish by the chosen portion", async () => {
+  let inserted;
+  const dish = {
+    id: "5f0c7a52-2f6d-4f39-9d55-0d5a1c1f6a11",
+    name: "Amma's dal",
+    serving_summary: "1 bowl",
+    calories: "240",
+    protein: "12",
+    carbs: "30",
+    fat: "8",
+    fiber: "6",
+    sugar: "2",
+    times_logged: 3,
+  };
+  const client = {
+    auth: { getUser: async () => ({ data: { user: { id: "user-1" } } }) },
+    from: () =>
+      fakeQuery((calls) => {
+        const insert = callArg(calls, "insert");
+        if (insert) inserted = insert;
+        if (insert || callArg(calls, "update")) return { error: null };
+        return { data: dish, error: null };
+      }),
+  };
+  const actions = loadSource("src/app/(dashboard)/kitchen/actions.ts", {
+    ...timeOverrides(false),
+    "~/env": { env: { CHALLENGE_EDITION: "false" } },
+    "~/lib/supabase/admin": { createAdminClient: () => ({}) },
+    "next/cache": { revalidatePath() {} },
+    "~/lib/supabase/server": { createClient: async () => client },
+  });
+
+  assert.equal(
+    (await actions.logKitchenDish(dish.id, { portion: 0 })).ok,
+    false,
+  );
+  assert.equal(inserted, undefined);
+
+  assert.equal(
+    (await actions.logKitchenDish(dish.id, { portion: 2 })).ok,
+    true,
+  );
+  assert.equal(inserted.calories, 480);
+  assert.equal(inserted.protein, 24);
+  assert.equal(inserted.serving_summary, "2 × 1 bowl");
+  // No day picked: the column default (now) applies.
+  assert.equal(inserted.eaten_at, undefined);
 });

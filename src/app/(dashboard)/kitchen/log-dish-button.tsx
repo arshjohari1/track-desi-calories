@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { CheckIcon, PlusIcon } from "~/components/dashboard/icons";
 import { withNetworkFallback } from "~/lib/action-client";
+import { describePortion } from "~/lib/portion";
 import { cn } from "~/lib/utils";
 import { logKitchenDish } from "./actions";
 
@@ -26,10 +27,16 @@ export function LogDishButton({
   dishId,
   servingSummary,
   size = "default",
+  portion = 1,
+  day,
 }: {
   dishId: string;
   servingSummary: string | null;
   size?: "default" | "sm";
+  /** Multiplier of the saved portion (½×, 2×…). */
+  portion?: number;
+  /** `YYYY-MM-DD` of an earlier day to log to; omitted means now. */
+  day?: string;
 }) {
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +53,7 @@ export function LogDishButton({
   const handleLog = () => {
     setError(null);
     startTransition(async () => {
-      const result = await logKitchenDishSafely(dishId);
+      const result = await logKitchenDishSafely(dishId, { portion, day });
       if (result.ok) setDone(true);
       else setError(result.error);
     });
@@ -96,8 +103,8 @@ export function LogDishButton({
         <span className="min-w-0 truncate">
           {pending
             ? "Logging…"
-            : servingSummary
-              ? `Log · ${servingSummary}`
+            : servingSummary || portion !== 1
+              ? `Log · ${describePortion(servingSummary, portion)}`
               : "Log this dish"}
         </span>
       </button>
