@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { KitchenAllowance } from "~/components/billing/plan-usage";
@@ -6,6 +7,8 @@ import { fetchSubscription } from "~/lib/billing/subscription";
 import { fetchKitchenDishes } from "~/lib/kitchen";
 import { createClient } from "~/lib/supabase/server";
 import { KitchenDishCard } from "./kitchen-dish-card";
+
+export const metadata: Metadata = { title: "Kitchen" };
 
 export default async function KitchenPage() {
   const supabase = await createClient();

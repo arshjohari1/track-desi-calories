@@ -1,3 +1,4 @@
+import { NETWORK_ERROR_MESSAGE } from "~/lib/action-client";
 import { storableImage } from "~/lib/image-limits";
 
 /**
@@ -132,11 +133,18 @@ export class ScanRequestError extends Error {
 }
 
 export async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    // fetch only rejects when there's no response at all; its own message
+    // ("Failed to fetch", "Load failed"…) means nothing to a user.
+    throw new ScanRequestError(NETWORK_ERROR_MESSAGE, 0, "network");
+  }
   const data = (await res.json().catch(() => ({}))) as Partial<T> & {
     error?: string;
     code?: string;

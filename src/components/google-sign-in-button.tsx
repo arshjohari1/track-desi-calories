@@ -1,13 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createClient } from "~/lib/supabase/client";
 
 export function GoogleSignInButton() {
   const [error, setError] = useState<string | null>(null);
+  // Stays on through the redirect to Google, so a second click can't start a
+  // second OAuth flow while the first is navigating away.
+  const [starting, setStarting] = useState(false);
+
+  // Coming back from Google restores this page from the back/forward cache
+  // with `starting` still on; re-enable the button when that happens.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setStarting(false);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   async function handleClick() {
+    if (starting) return;
     setError(null);
+    setStarting(true);
     const supabase = createClient();
     // On success the browser is redirected to Google, so we only stay on the
     // page when init fails — surface that instead of silently doing nothing.
@@ -18,6 +33,7 @@ export function GoogleSignInButton() {
       },
     });
     if (error) {
+      setStarting(false);
       setError("Couldn't start Google sign-in. Please try again.");
     }
   }
@@ -27,7 +43,8 @@ export function GoogleSignInButton() {
       <button
         type="button"
         onClick={handleClick}
-        className="flex h-12 w-full items-center justify-center gap-3 rounded-full border border-border bg-card px-4 text-sm font-semibold shadow-sm transition-all duration-300 hover:-translate-y-px hover:border-foreground/25 hover:shadow-md"
+        disabled={starting}
+        className="flex h-12 w-full items-center justify-center gap-3 rounded-full border border-border bg-card px-4 text-sm font-semibold shadow-sm transition-all duration-300 hover:-translate-y-px hover:border-foreground/25 hover:shadow-md disabled:cursor-wait disabled:opacity-70 disabled:hover:translate-y-0"
       >
         <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
           <path
@@ -47,7 +64,7 @@ export function GoogleSignInButton() {
             fill="#EA4335"
           />
         </svg>
-        Continue with Google
+        {starting ? "Opening Google…" : "Continue with Google"}
       </button>
       {error && (
         <p className="mt-2 text-sm text-red-600 dark:text-red-400">{error}</p>

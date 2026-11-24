@@ -1,5 +1,6 @@
 import { SpiceIcon } from "~/components/dashboard/icons";
 import type { KitchenDish } from "~/lib/kitchen";
+import { withOccurrenceKeys } from "~/lib/utils";
 import { DeleteDishButton } from "./delete-dish-button";
 import { LogDishButton } from "./log-dish-button";
 
@@ -70,30 +71,34 @@ export function KitchenDishCard({ dish }: { dish: KitchenDish }) {
 
       {prepAnswers.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
-          {prepAnswers.slice(0, 4).map((answer) => (
-            <span
-              key={answer.question}
-              title={`${answer.question} — ${answer.answer}`}
-              className="max-w-full truncate rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-            >
-              {answer.answer}
-            </span>
-          ))}
+          {withOccurrenceKeys(prepAnswers.slice(0, 4), (a) => a.question).map(
+            ({ key, item: answer }) => (
+              <span
+                key={key}
+                title={`${answer.question} — ${answer.answer}`}
+                className="max-w-full truncate rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+              >
+                {answer.answer}
+              </span>
+            ),
+          )}
         </div>
       )}
 
       {assumptions.length > 0 && (
         <ul className="flex flex-col gap-1">
-          {assumptions.slice(0, 2).map((assumption) => (
-            <li
-              key={assumption}
-              title={assumption}
-              className="flex gap-1.5 text-xs text-muted-foreground"
-            >
-              <span className="mt-1.5 size-1 shrink-0 rounded-full bg-orange-600" />
-              <span className="line-clamp-2">{assumption}</span>
-            </li>
-          ))}
+          {withOccurrenceKeys(assumptions.slice(0, 2), (a) => a).map(
+            ({ key, item: assumption }) => (
+              <li
+                key={key}
+                title={assumption}
+                className="flex gap-1.5 text-xs text-muted-foreground"
+              >
+                <span className="mt-1.5 size-1 shrink-0 rounded-full bg-orange-600" />
+                <span className="line-clamp-2">{assumption}</span>
+              </li>
+            ),
+          )}
         </ul>
       )}
 

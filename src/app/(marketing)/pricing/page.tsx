@@ -16,10 +16,7 @@ import { createClient } from "~/lib/supabase/server";
 import { cn } from "~/lib/utils";
 
 export const metadata: Metadata = {
-  title:
-    env.CHALLENGE_EDITION === "true"
-      ? "Challenge edition · TrackDesiCalories"
-      : "Pricing · TrackDesiCalories",
+  title: env.CHALLENGE_EDITION === "true" ? "Challenge edition" : "Pricing",
   description:
     env.CHALLENGE_EDITION === "true"
       ? "Explore every feature free during Congressional App Challenge judging. No payment required."

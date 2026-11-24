@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { fetchScanUsage } from "~/lib/billing/scan-metering";
@@ -8,6 +9,8 @@ import { getUserTimeZone } from "~/lib/timezone";
 import { DEFAULT_UNITS, isValidUnits, UNITS_COOKIE } from "~/lib/units";
 import type { ProfileValues } from "./profile-form";
 import { SettingsClient } from "./settings-client";
+
+export const metadata: Metadata = { title: "Settings" };
 
 // Server component: load the user's canonical (metric) profile so the Profile
 // tab's editor can be pre-filled. The dashboard layout already gates unfinished

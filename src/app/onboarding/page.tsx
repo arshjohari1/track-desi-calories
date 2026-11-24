@@ -1,7 +1,11 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { signout } from "~/app/auth/actions";
 import { LogoMark } from "~/components/brand/logo";
 import { createClient } from "~/lib/supabase/server";
 import { OnboardingForm } from "./onboarding-form";
+
+export const metadata: Metadata = { title: "Set up your profile" };
 
 export default async function OnboardingPage() {
   const supabase = await createClient();
@@ -48,6 +52,22 @@ export default async function OnboardingPage() {
         </div>
 
         <OnboardingForm />
+
+        {/* An escape hatch for someone who signed in with the wrong account:
+            onboarding sits outside the app chrome, so there's no other way
+            out of it. */}
+        <form
+          action={signout}
+          className="mt-6 flex flex-wrap items-center justify-center gap-x-1.5 text-center text-sm text-muted-foreground"
+        >
+          <span>Signed in as {user.email ?? "your account"}.</span>
+          <button
+            type="submit"
+            className="font-medium text-foreground underline underline-offset-4 hover:text-orange-600"
+          >
+            Not you? Sign out
+          </button>
+        </form>
       </div>
     </main>
   );

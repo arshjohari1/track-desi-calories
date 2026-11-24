@@ -1,9 +1,19 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { login } from "~/app/auth/actions";
-import { AUTH_INPUT, AUTH_SUBMIT, AuthShell } from "~/components/auth-shell";
+import {
+  AUTH_INPUT,
+  AUTH_SUBMIT,
+  AuthAlerts,
+  AuthShell,
+} from "~/components/auth-shell";
 import { GoogleSignInButton } from "~/components/google-sign-in-button";
+import { SubmitButton } from "~/components/submit-button";
+import { authErrorMessage, authNoticeMessage } from "~/lib/auth-messages";
 import { createClient } from "~/lib/supabase/server";
+
+export const metadata: Metadata = { title: "Sign in" };
 
 export default async function LoginPage({
   searchParams,
@@ -28,19 +38,10 @@ export default async function LoginPage({
       accent="back."
       subtitle="Sign in to your account"
     >
-      {message && (
-        <p
-          role="status"
-          className="rounded-lg border border-border bg-muted px-4 py-3 text-sm"
-        >
-          {message}
-        </p>
-      )}
-      {error && (
-        <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600 dark:border-red-800 dark:bg-red-950 dark:text-red-400">
-          {error}
-        </p>
-      )}
+      <AuthAlerts
+        error={authErrorMessage(error)}
+        notice={authNoticeMessage(message)}
+      />
 
       <form action={login} className="space-y-4">
         <div className="space-y-1.5">
@@ -59,9 +60,17 @@ export default async function LoginPage({
         </div>
 
         <div className="space-y-1.5">
-          <label htmlFor="password" className="text-sm font-medium">
-            Password
-          </label>
+          <div className="flex items-baseline justify-between gap-3">
+            <label htmlFor="password" className="text-sm font-medium">
+              Password
+            </label>
+            <Link
+              href="/forgot-password"
+              className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              Forgot password?
+            </Link>
+          </div>
           <input
             id="password"
             name="password"
@@ -73,9 +82,9 @@ export default async function LoginPage({
           />
         </div>
 
-        <button type="submit" className={AUTH_SUBMIT}>
+        <SubmitButton pendingLabel="Signing in…" className={AUTH_SUBMIT}>
           Sign in
-        </button>
+        </SubmitButton>
       </form>
 
       <div className="relative">

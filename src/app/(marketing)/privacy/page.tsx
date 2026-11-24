@@ -3,7 +3,7 @@ import { ContactLine, LegalPage } from "~/components/legal-page";
 import { SITE_NAME } from "~/lib/site";
 
 export const metadata: Metadata = {
-  title: `Privacy Policy · ${SITE_NAME}`,
+  title: "Privacy Policy",
   description: `What ${SITE_NAME} collects, why, and the choices you have.`,
 };
 

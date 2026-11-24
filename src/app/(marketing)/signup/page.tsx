@@ -1,9 +1,19 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { signup } from "~/app/auth/actions";
-import { AUTH_INPUT, AUTH_SUBMIT, AuthShell } from "~/components/auth-shell";
+import {
+  AUTH_INPUT,
+  AUTH_SUBMIT,
+  AuthAlerts,
+  AuthShell,
+} from "~/components/auth-shell";
 import { GoogleSignInButton } from "~/components/google-sign-in-button";
+import { SubmitButton } from "~/components/submit-button";
+import { authErrorMessage } from "~/lib/auth-messages";
 import { createClient } from "~/lib/supabase/server";
+
+export const metadata: Metadata = { title: "Create an account" };
 
 export default async function SignupPage({
   searchParams,
@@ -28,11 +38,7 @@ export default async function SignupPage({
       accent="your desi meals."
       subtitle="It takes under a minute. For adults 18 and older."
     >
-      {error && (
-        <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600 dark:border-red-800 dark:bg-red-950 dark:text-red-400">
-          {error}
-        </p>
-      )}
+      <AuthAlerts error={authErrorMessage(error)} notice={null} />
 
       <form action={signup} className="space-y-4">
         <div className="space-y-1.5">
@@ -66,9 +72,12 @@ export default async function SignupPage({
           />
         </div>
 
-        <button type="submit" className={AUTH_SUBMIT}>
+        <SubmitButton
+          pendingLabel="Creating your account…"
+          className={AUTH_SUBMIT}
+        >
           Create account
-        </button>
+        </SubmitButton>
       </form>
 
       <div className="relative">

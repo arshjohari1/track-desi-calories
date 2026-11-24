@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LogDishButton } from "~/app/(dashboard)/kitchen/log-dish-button";
@@ -19,6 +20,7 @@ import {
 import { fetchScanUsage } from "~/lib/billing/scan-metering";
 import { fetchSubscription } from "~/lib/billing/subscription";
 import {
+  DISPLAY_LOCALE,
   endOfDay,
   formatDayLabel,
   parseDateParam,
@@ -32,6 +34,8 @@ import { GOALS, type Goal } from "~/lib/onboarding";
 import { createClient } from "~/lib/supabase/server";
 import { getUserTimeZone } from "~/lib/timezone";
 import { cn } from "~/lib/utils";
+
+export const metadata: Metadata = { title: "Dashboard" };
 
 // Status highlights use the app's brand orange in every state — no green.
 const STATUS_ACCENT = "text-orange-700 dark:text-orange-400";
@@ -151,7 +155,7 @@ export default async function DashboardPage({
   const isToday = selectedDay.getTime() === today.getTime();
   const dayLabel = formatDayLabel(selectedDay, timeZone);
   // Always the calendar date, even for "Today", for the header eyebrow.
-  const fullDate = selectedDay.toLocaleDateString("en-US", {
+  const fullDate = selectedDay.toLocaleDateString(DISPLAY_LOCALE, {
     timeZone,
     weekday: "long",
     month: "long",
@@ -439,7 +443,7 @@ export default async function DashboardPage({
             {dayMeals.length > 0 ? (
               <div className="divide-y divide-border">
                 {dayMeals.map((meal) => (
-                  <MealRow key={meal.id} meal={meal} />
+                  <MealRow key={meal.id} meal={meal} timeZone={timeZone} />
                 ))}
               </div>
             ) : (
@@ -483,7 +487,12 @@ export default async function DashboardPage({
             {recentMeals.length > 0 ? (
               <div className="divide-y divide-border">
                 {recentMeals.map((meal) => (
-                  <MealRow key={meal.id} meal={meal} />
+                  <MealRow
+                    key={meal.id}
+                    meal={meal}
+                    timeZone={timeZone}
+                    showDay
+                  />
                 ))}
               </div>
             ) : (

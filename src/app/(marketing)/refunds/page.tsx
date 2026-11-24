@@ -4,7 +4,7 @@ import { FREE_HISTORY_DAYS, PAYMENT_GRACE_DAYS } from "~/lib/billing/constants";
 import { SITE_NAME } from "~/lib/site";
 
 export const metadata: Metadata = {
-  title: `Refund & Cancellation Policy · ${SITE_NAME}`,
+  title: "Refund & Cancellation Policy",
   description: `How cancelling, switching plans, and refunds work for ${SITE_NAME} Premium.`,
 };
 

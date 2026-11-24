@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import { BOOT_SCRIPT } from "~/components/landing/intro-curtain";
+import { SITE_NAME } from "~/lib/site";
+import { siteUrl } from "~/lib/site-url";
 import { cn } from "~/lib/utils";
 import { ThemeProvider } from "./theme-provider";
 import "./globals.css";
@@ -21,9 +23,29 @@ const instrument = Instrument_Serif({
   variable: "--font-instrument",
 });
 
+const DESCRIPTION =
+  "Snap a photo of your dal, biryani or roti and get calorie and macro estimates tuned for South Asian home cooking.";
+
 export const metadata: Metadata = {
-  title: "Track Desi Calories",
-  description: "Track your calories from South Asian cuisine",
+  metadataBase: siteUrl(),
+  title: {
+    default: `${SITE_NAME} · Calorie tracking for desi food`,
+    template: `%s · ${SITE_NAME}`,
+  },
+  description: DESCRIPTION,
+  applicationName: SITE_NAME,
+  openGraph: {
+    type: "website",
+    siteName: SITE_NAME,
+    title: `${SITE_NAME} · Calorie tracking for desi food`,
+    description: DESCRIPTION,
+    locale: "en_US",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${SITE_NAME} · Calorie tracking for desi food`,
+    description: DESCRIPTION,
+  },
 };
 
 export const viewport: Viewport = {

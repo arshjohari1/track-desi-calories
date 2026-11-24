@@ -24,7 +24,6 @@ export async function GET(request: Request) {
     }
   }
 
-  return NextResponse.redirect(
-    `${origin}/login?error=${encodeURIComponent("Could not sign in with Google. Please try again.")}`,
-  );
+  // Google sign-in, email confirmation and password-reset links all land here.
+  return NextResponse.redirect(`${origin}/login?error=callback_failed`);
 }

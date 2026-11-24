@@ -13,6 +13,7 @@ import { SaveToKitchenButton } from "~/components/dashboard/save-to-kitchen-butt
 import { ScanCooldownCard } from "~/components/dashboard/scan-cooldown-card";
 import { ScanLimitCard } from "~/components/dashboard/scan-limit-card";
 import { dropZoneClass, Viewfinder } from "~/components/dashboard/viewfinder";
+import { withNetworkFallback } from "~/lib/action-client";
 import {
   type AmountInput,
   type AmountMode,
@@ -24,13 +25,20 @@ import {
   scaleMacros,
 } from "~/lib/label";
 import {
+  MAX_MACRO_GRAMS,
+  MAX_MEAL_CALORIES,
+  withinMealLimits,
+} from "~/lib/meal-limits";
+import {
   dataUrlToThumbnail,
   fileToCompressedDataUrl,
   postJson,
   ScanRequestError,
 } from "~/lib/scan-client";
-import { cn } from "~/lib/utils";
+import { cn, withOccurrenceKeys } from "~/lib/utils";
 import { logMeal } from "./actions";
+
+const logMealSafely = withNetworkFallback(logMeal);
 
 type Step = "upload" | "reading" | "result";
 type LogState = "idle" | "saving" | "saved";
@@ -260,6 +268,7 @@ export function LabelFlow({
   };
   const factor = computeFactor(amount);
   const scaled = scaleMacros(perServing, factor);
+  const scaledWithinLimits = withinMealLimits(scaled);
 
   // "Whole pack" amount derived from the label, or null when the label doesn't
   // say how big the pack is (then we ask the user for the total).
@@ -321,7 +330,7 @@ export function LabelFlow({
   const handleLog = async () => {
     setLogError(null);
     setLogState("saving");
-    const result = await logMeal({
+    const result = await logMealSafely({
       image: thumbUrl,
       dishName: (productName.trim() || "Packaged food").slice(0, 200),
       servingSummary: formatAmountEaten(amount),
@@ -384,7 +393,13 @@ export function LabelFlow({
             e.preventDefault();
             setDragActive(true);
           }}
-          onDragLeave={() => setDragActive(false)}
+          onDragLeave={(e) => {
+            // Moving over the zone's own children fires dragleave too;
+            // only clear the highlight once the pointer really leaves.
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setDragActive(false);
+            }
+          }}
           onDrop={onDrop}
           className={dropZoneClass(dragActive)}
         >
@@ -712,15 +727,18 @@ export function LabelFlow({
             <div className="rounded-xl border border-border bg-card p-5">
               <h3 className="text-sm font-semibold">What we read</h3>
               <ul className="mt-2 space-y-1.5">
-                {reading.notes.map((note) => (
-                  <li
-                    key={note}
-                    className="flex gap-2 text-sm text-muted-foreground"
-                  >
-                    <span className="mt-2 size-1 shrink-0 rounded-full bg-orange-600" />
-                    {note}
-                  </li>
-                ))}
+                {withOccurrenceKeys(reading.notes, (n) => n).map(
+                  ({ key, item: note }) => (
+                    <li
+                      // The model can repeat a note, so text alone isn't unique.
+                      key={key}
+                      className="flex gap-2 text-sm text-muted-foreground"
+                    >
+                      <span className="mt-2 size-1 shrink-0 rounded-full bg-orange-600" />
+                      {note}
+                    </li>
+                  ),
+                )}
               </ul>
             </div>
           )}
@@ -770,12 +788,16 @@ export function LabelFlow({
               <button
                 type="button"
                 onClick={handleLog}
-                disabled={logState === "saving" || scaled.calories <= 0}
+                disabled={
+                  logState === "saving" ||
+                  scaled.calories <= 0 ||
+                  !scaledWithinLimits
+                }
                 className="flex items-center gap-2 rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {logState === "saving" ? (
                   <>
-                    <Spinner />
+                    <Spinner onBrand />
                     Logging…
                   </>
                 ) : (
@@ -793,6 +815,14 @@ export function LabelFlow({
                 <UploadIcon className="size-4" />
                 Scan another label
               </button>
+              {!scaledWithinLimits && (
+                <p className="w-full text-xs font-medium text-red-600 dark:text-red-400">
+                  That amount is more than one entry can hold (
+                  {MAX_MEAL_CALORIES.toLocaleString("en-US")} kcal,{" "}
+                  {MAX_MACRO_GRAMS.toLocaleString("en-US")} g of each macro).
+                  Check the amount or the label values for a typo.
+                </p>
+              )}
             </div>
           )}
 
@@ -850,10 +880,14 @@ function MacroTile({ label, value }: { label: string; value: number }) {
   );
 }
 
-function Spinner() {
+/** `onBrand` for use inside an orange button, where an orange ring vanishes. */
+function Spinner({ onBrand = false }: { onBrand?: boolean }) {
   return (
     <span
-      className="size-5 animate-spin rounded-full border-2 border-orange-600 border-t-transparent"
+      className={cn(
+        "size-5 animate-spin rounded-full border-2 border-t-transparent",
+        onBrand ? "border-white" : "border-orange-600",
+      )}
       aria-hidden="true"
     />
   );

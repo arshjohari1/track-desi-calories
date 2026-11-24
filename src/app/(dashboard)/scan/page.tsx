@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ScanAllowance } from "~/components/billing/plan-usage";
@@ -10,6 +11,8 @@ import { cn } from "~/lib/utils";
 import { LabelFlow } from "./label-flow";
 import { ManualFlow } from "./manual-flow";
 import { ScanFlow } from "./scan-flow";
+
+export const metadata: Metadata = { title: "Log a meal" };
 
 type Mode = "photo" | "label" | "manual";
 

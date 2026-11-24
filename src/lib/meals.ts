@@ -1,7 +1,12 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { formatDayLabel, toDateParam } from "~/lib/date";
+import {
+  endOfDay,
+  formatDayLabel,
+  parseDateParam,
+  toDateParam,
+} from "~/lib/date";
 
 /**
  * Meal reads for the dashboard tracker, "recent meals", the day-picker, and the
@@ -223,6 +228,60 @@ export function groupMealsByDay(meals: Meal[], timeZone: string): MealDay[] {
     meals: dayMeals,
     total: sumCalories(dayMeals),
   }));
+}
+
+/**
+ * Whole-day meal counts and calorie totals for every calendar day touched by
+ * `meals`. A paged list can split one day's meals across two pages; these
+ * totals let each page's day header show the full day, not just its slice.
+ * `since` keeps the free tier's history window. Falls back to the visible
+ * meals' own totals on error.
+ */
+export async function fetchDayTotals(
+  supabase: SupabaseClient,
+  userId: string,
+  timeZone: string,
+  days: MealDay[],
+  opts: { since?: Date } = {},
+): Promise<Map<string, { total: number; count: number }>> {
+  const fallback = new Map(
+    days.map((day) => [day.key, { total: day.total, count: day.meals.length }]),
+  );
+  const newest = days[0];
+  const oldest = days[days.length - 1];
+  if (!newest || !oldest) return fallback;
+
+  // Days are newest first; span from the oldest day's start to the end of the
+  // newest day.
+  const rangeStart = parseDateParam(oldest.key, timeZone);
+  const newestStart = parseDateParam(newest.key, timeZone);
+  if (!rangeStart || !newestStart) return fallback;
+  const since = opts.since && opts.since > rangeStart ? opts.since : rangeStart;
+
+  const { data, error } = await supabase
+    .from("meals")
+    .select("eaten_at, calories")
+    .eq("user_id", userId)
+    .gte("eaten_at", since.toISOString())
+    .lt("eaten_at", endOfDay(timeZone, newestStart).toISOString());
+  if (error || !data) return fallback;
+
+  const totals = new Map<string, { total: number; count: number }>();
+  for (const row of data as { eaten_at: string; calories: number | string }[]) {
+    const key = toDateParam(new Date(row.eaten_at), timeZone);
+    const entry = totals.get(key) ?? { total: 0, count: 0 };
+    entry.total += Number(row.calories) || 0;
+    entry.count += 1;
+    totals.set(key, entry);
+  }
+  // Keep only the page's days, preferring the fallback if a day went missing
+  // (e.g. deleted between the two reads).
+  return new Map(
+    days.map((day) => [
+      day.key,
+      totals.get(day.key) ?? { total: day.total, count: day.meals.length },
+    ]),
+  );
 }
 
 export type MealDaySummary = {

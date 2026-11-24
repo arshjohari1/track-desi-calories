@@ -8,7 +8,11 @@ import {
   saveMealToKitchen,
 } from "~/app/(dashboard)/kitchen/actions";
 import { BookmarkIcon, CheckIcon } from "~/components/dashboard/icons";
+import { withNetworkFallback } from "~/lib/action-client";
 import { cn } from "~/lib/utils";
+
+const saveMealToKitchenSafely = withNetworkFallback(saveMealToKitchen);
+const saveDishToKitchenSafely = withNetworkFallback(saveDishToKitchen);
 
 /**
  * "Add to Kitchen" for a dish the user just scanned, or a meal already in their
@@ -66,8 +70,8 @@ export function SaveToKitchenButton({
     setLimitHit(false);
     startTransition(async () => {
       const result = mealId
-        ? await saveMealToKitchen(mealId, trimmed)
-        : await saveDishToKitchen({
+        ? await saveMealToKitchenSafely(mealId, trimmed)
+        : await saveDishToKitchenSafely({
             ...(dish as SaveDishInput),
             name: trimmed,
           });
@@ -106,7 +110,8 @@ export function SaveToKitchenButton({
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") handleSave();
+              // Enter while a save is in flight would submit it twice.
+              if (e.key === "Enter" && !pending) handleSave();
               if (e.key === "Escape") setOpen(false);
             }}
             maxLength={200}

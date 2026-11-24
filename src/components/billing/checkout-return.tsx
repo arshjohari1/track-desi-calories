@@ -13,8 +13,37 @@ type State =
   | "delayed"
   | "error";
 
+/** sessionStorage key marking a checkout whose welcome was already shown. */
+function welcomedKey(sessionId: string) {
+  return `checkout-welcomed:${sessionId}`;
+}
+
 export function CheckoutReturn({ sessionId }: { sessionId: string }) {
   const [attempt, setAttempt] = useState(0);
+  // null until we've checked whether this checkout was already welcomed.
+  const [welcomed, setWelcomed] = useState<boolean | null>(null);
+
+  // The return URL keeps ?checkout=success&session_id=… so that the status
+  // check survives the router refresh that unlocks Premium. Once the welcome
+  // has been shown, a reload (or coming back to the tab later) would show it
+  // again forever; instead, drop the card and tidy the address bar.
+  useEffect(() => {
+    let seen = false;
+    try {
+      seen = sessionStorage.getItem(welcomedKey(sessionId)) !== null;
+    } catch {
+      // Storage blocked (private mode): just show the status card.
+    }
+    setWelcomed(seen);
+    if (seen) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("checkout");
+      url.searchParams.delete("session_id");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }, [sessionId]);
+
+  if (welcomed !== false) return null;
   return (
     <CheckoutStatus
       key={attempt}
@@ -56,6 +85,11 @@ function CheckoutStatus({
         if (controller.signal.aborted) return;
         setState(result.state);
         if (result.state === "active") {
+          try {
+            sessionStorage.setItem(welcomedKey(sessionId), "1");
+          } catch {
+            // Storage blocked: the card simply shows again on reload.
+          }
           router.refresh();
         } else if (result.state === "syncing" || result.state === "pending") {
           if (++polls < 20) timer = setTimeout(check, 2500);

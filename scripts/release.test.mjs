@@ -384,15 +384,24 @@ test("successful sign-in only redirects to paths on this app", async () => {
 
 test("signup handles both immediate sessions and email confirmation", async () => {
   for (const session of [null, { access_token: "test-only" }]) {
+    let signUpOptions;
     const actions = loadSource("src/app/auth/actions.ts", {
       "next/navigation": {
         redirect(location) {
           throw new Error(location);
         },
       },
+      "next/headers": {
+        headers: async () => new Headers({ origin: "https://example.com" }),
+      },
       "~/lib/supabase/server": {
         createClient: async () => ({
-          auth: { signUp: async () => ({ data: { session }, error: null }) },
+          auth: {
+            signUp: async ({ options }) => {
+              signUpOptions = options;
+              return { data: { session }, error: null };
+            },
+          },
         }),
       },
     });
@@ -402,9 +411,57 @@ test("signup handles both immediate sessions and email confirmation", async () =
     await assert.rejects(actions.signup(data), (error) =>
       session
         ? error.message === "/dashboard"
-        : error.message.startsWith("/login?message="),
+        : error.message === "/login?message=check_email",
+    );
+    // The confirmation email must link back through the code exchange.
+    assert.equal(
+      signUpOptions.emailRedirectTo,
+      "https://example.com/auth/callback?next=%2Fdashboard",
     );
   }
+});
+
+test("auth pages only show fixed messages, never text from the URL", async () => {
+  const { authErrorMessage, authNoticeMessage, authErrorCode, AUTH_ERRORS } =
+    loadSource("src/lib/auth-messages.ts");
+  const crafted = "Your account is locked. Call support at 555-0100";
+  assert.equal(authErrorMessage(crafted), AUTH_ERRORS.unknown);
+  assert.equal(authNoticeMessage(crafted), null);
+  assert.equal(authErrorMessage("constructor"), AUTH_ERRORS.unknown);
+  assert.equal(authNoticeMessage("toString"), null);
+  assert.equal(authErrorMessage(undefined), null);
+  assert.equal(
+    authErrorMessage("invalid_credentials"),
+    AUTH_ERRORS.invalid_credentials,
+  );
+  assert.equal(authErrorCode({ code: "email_exists" }), "user_exists");
+  assert.equal(authErrorCode({ status: 429 }), "rate_limited");
+  assert.equal(authErrorCode({ code: "something_new" }), "unknown");
+
+  const actions = loadSource("src/app/auth/actions.ts", {
+    "next/navigation": {
+      redirect(location) {
+        throw new Error(location);
+      },
+    },
+    "next/headers": { headers: async () => new Headers() },
+    "~/lib/supabase/server": {
+      createClient: async () => ({
+        auth: {
+          signInWithPassword: async () => ({
+            error: { code: "invalid_credentials", message: crafted },
+          }),
+        },
+      }),
+    },
+  });
+  const data = new FormData();
+  data.set("email", "test@example.com");
+  data.set("password", "wrong");
+  await assert.rejects(
+    actions.login(data),
+    (error) => error.message === "/login?error=invalid_credentials",
+  );
 });
 
 test("Trends dates stay consecutive through California daylight-saving changes", () => {
@@ -492,7 +549,13 @@ test("CSV export escapes commas, quotes, newlines, and formula-like meal names",
   });
   const response = await route.GET();
   assert.equal(response.status, 200);
-  const csv = await response.text();
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  // UTF-8 byte-order mark, so Excel reads non-English dish names correctly.
+  assert.deepEqual([...bytes.slice(0, 3)], [0xef, 0xbb, 0xbf]);
+  const csv = new TextDecoder().decode(bytes);
+  assert.ok(csv.startsWith("date,time,dish_name,"));
+  // 12:00 UTC is 05:00 the same day in Los Angeles.
+  assert.ok(csv.includes('2026-10-26,05:00,"Dal, rice"'));
   assert.ok(csv.includes('"Dal, rice"'));
   assert.ok(csv.includes('"Paneer ""special"""'));
   assert.ok(csv.includes('"Two\nlines"'));

@@ -1,5 +1,8 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Logo } from "~/components/brand/logo";
+
+export const metadata: Metadata = { title: "Page not found" };
 
 /**
  * Root 404. Renders outside both route groups, so it carries its own minimal

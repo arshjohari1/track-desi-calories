@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
@@ -16,6 +17,8 @@ import {
 import { fetchMealBatches } from "~/lib/meals";
 import { createClient } from "~/lib/supabase/server";
 import { getUserTimeZone } from "~/lib/timezone";
+
+export const metadata: Metadata = { title: "Trends" };
 
 const WINDOW_DAYS = 30;
 

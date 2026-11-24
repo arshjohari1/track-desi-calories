@@ -14,6 +14,7 @@ import { SaveToKitchenButton } from "~/components/dashboard/save-to-kitchen-butt
 import { ScanCooldownCard } from "~/components/dashboard/scan-cooldown-card";
 import { ScanLimitCard } from "~/components/dashboard/scan-limit-card";
 import { dropZoneClass, Viewfinder } from "~/components/dashboard/viewfinder";
+import { withNetworkFallback } from "~/lib/action-client";
 import type { FoodAnalysis, FoodMacros } from "~/lib/ai/food";
 import {
   dataUrlToThumbnail,
@@ -21,8 +22,10 @@ import {
   postJson,
   ScanRequestError,
 } from "~/lib/scan-client";
-import { cn } from "~/lib/utils";
+import { cn, withOccurrenceKeys } from "~/lib/utils";
 import { logMeal } from "./actions";
+
+const logMealSafely = withNetworkFallback(logMeal);
 
 type Step = "upload" | "analyzing" | "questions" | "estimating" | "result";
 type LogState = "idle" | "saving" | "saved";
@@ -94,7 +97,7 @@ export function ScanFlow({
     if (!macros) return;
     setLogError(null);
     setLogState("saving");
-    const result = await logMeal({
+    const result = await logMealSafely({
       image: thumbUrl,
       dishName: macros.dishName,
       servingSummary: macros.servingSummary,
@@ -258,7 +261,13 @@ export function ScanFlow({
             e.preventDefault();
             setDragActive(true);
           }}
-          onDragLeave={() => setDragActive(false)}
+          onDragLeave={(e) => {
+            // Moving over the zone's own children fires dragleave too;
+            // only clear the highlight once the pointer really leaves.
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setDragActive(false);
+            }
+          }}
           onDrop={onDrop}
           className={dropZoneClass(dragActive)}
         >
@@ -545,15 +554,19 @@ export function ScanFlow({
                 <>
                   <h3 className="text-sm font-semibold">What we assumed</h3>
                   <ul className="mt-2 space-y-1.5">
-                    {macros.assumptions.map((a) => (
-                      <li
-                        key={a}
-                        className="flex gap-2 text-sm text-muted-foreground"
-                      >
-                        <span className="mt-2 size-1 shrink-0 rounded-full bg-orange-600" />
-                        {a}
-                      </li>
-                    ))}
+                    {withOccurrenceKeys(macros.assumptions, (x) => x).map(
+                      ({ key, item: a }) => (
+                        <li
+                          // The model can repeat an assumption, so text alone
+                          // isn't unique.
+                          key={key}
+                          className="flex gap-2 text-sm text-muted-foreground"
+                        >
+                          <span className="mt-2 size-1 shrink-0 rounded-full bg-orange-600" />
+                          {a}
+                        </li>
+                      ),
+                    )}
                   </ul>
                 </>
               )}
@@ -615,7 +628,7 @@ export function ScanFlow({
               >
                 {logState === "saving" ? (
                   <>
-                    <Spinner />
+                    <Spinner onBrand />
                     Logging…
                   </>
                 ) : (
@@ -701,10 +714,14 @@ function MacroTile({ label, value }: { label: string; value: number }) {
   );
 }
 
-function Spinner() {
+/** `onBrand` for use inside an orange button, where an orange ring vanishes. */
+function Spinner({ onBrand = false }: { onBrand?: boolean }) {
   return (
     <span
-      className="size-5 animate-spin rounded-full border-2 border-orange-600 border-t-transparent"
+      className={cn(
+        "size-5 animate-spin rounded-full border-2 border-t-transparent",
+        onBrand ? "border-white" : "border-orange-600",
+      )}
       aria-hidden="true"
     />
   );

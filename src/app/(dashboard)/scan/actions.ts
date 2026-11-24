@@ -3,6 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { storableImage } from "~/lib/image-limits";
+import {
+  MAX_MACRO_GRAMS,
+  MAX_MEAL_CALORIES,
+  mealFieldError,
+} from "~/lib/meal-limits";
 import { createClient } from "~/lib/supabase/server";
 
 export type LogMealResult = { ok: true } | { ok: false; error: string };
@@ -16,12 +21,12 @@ const logMealSchema = z.object({
   servingSummary: z.string().max(500).nullable(),
   cuisine: z.string().max(120).nullable(),
   isSouthAsian: z.boolean(),
-  calories: z.number().min(0).max(20_000),
-  protein: z.number().min(0).max(5_000),
-  carbs: z.number().min(0).max(5_000),
-  fat: z.number().min(0).max(5_000),
-  fiber: z.number().min(0).max(5_000),
-  sugar: z.number().min(0).max(5_000),
+  calories: z.number().min(0).max(MAX_MEAL_CALORIES),
+  protein: z.number().min(0).max(MAX_MACRO_GRAMS),
+  carbs: z.number().min(0).max(MAX_MACRO_GRAMS),
+  fat: z.number().min(0).max(MAX_MACRO_GRAMS),
+  fiber: z.number().min(0).max(MAX_MACRO_GRAMS),
+  sugar: z.number().min(0).max(MAX_MACRO_GRAMS),
   confidence: z.enum(["low", "medium", "high"]),
   assumptions: z.array(z.string()).max(20),
   tip: z.string().max(2000).nullable(),
@@ -35,7 +40,9 @@ export async function logMeal(input: LogMealInput): Promise<LogMealResult> {
   if (!parsed.success) {
     return {
       ok: false,
-      error: "That meal is missing some details — rescan it.",
+      error:
+        mealFieldError(parsed.error.issues[0]?.path[0]) ??
+        "Some details of this meal are missing. Please try again.",
     };
   }
 

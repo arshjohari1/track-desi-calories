@@ -69,7 +69,7 @@ async function setup() {
     .replace(/\b543\d{2}\b/g, (port) => String(Number(port) + 1000))
     .replace(/127\.0\.0\.1:3000/g, "127.0.0.1:3100")
     .replace(
-      'additional_redirect_urls = ["https://127.0.0.1:3100"]',
+      /^additional_redirect_urls = .*$/m,
       'additional_redirect_urls = ["http://127.0.0.1:3100/auth/callback"]',
     )
     .replace("inspector_port = 8083", "inspector_port = 8183")

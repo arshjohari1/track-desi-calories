@@ -3,7 +3,16 @@
 import Link from "next/link";
 import { useState } from "react";
 import { CheckIcon, LogsIcon, PlusIcon } from "~/components/dashboard/icons";
+import { withNetworkFallback } from "~/lib/action-client";
+import {
+  MAX_MACRO_GRAMS,
+  MAX_MEAL_CALORIES,
+  withinMealLimits,
+} from "~/lib/meal-limits";
+import { cn } from "~/lib/utils";
 import { logMeal } from "./actions";
+
+const logMealSafely = withNetworkFallback(logMeal);
 
 type LogState = "idle" | "saving" | "saved";
 
@@ -61,8 +70,19 @@ export function ManualFlow() {
   const [error, setError] = useState<string | null>(null);
 
   const caloriesNum = toNum(calories);
+  const withinLimits = withinMealLimits({
+    calories: caloriesNum,
+    protein: toNum(fields.protein),
+    carbs: toNum(fields.carbs),
+    fat: toNum(fields.fat),
+    fiber: toNum(fields.fiber),
+    sugar: toNum(fields.sugar),
+  });
   const canLog =
-    name.trim().length > 0 && caloriesNum > 0 && logState !== "saving";
+    name.trim().length > 0 &&
+    caloriesNum > 0 &&
+    withinLimits &&
+    logState !== "saving";
 
   const reset = () => {
     setName("");
@@ -77,7 +97,7 @@ export function ManualFlow() {
     if (!canLog) return;
     setError(null);
     setLogState("saving");
-    const result = await logMeal({
+    const result = await logMealSafely({
       image: null,
       dishName: name.trim().slice(0, 200),
       servingSummary: servingSummary.trim() || null,
@@ -276,8 +296,17 @@ export function ManualFlow() {
           )}
         </button>
         {!canLog && logState !== "saving" && (
-          <span className="text-xs text-muted-foreground">
-            Add a name and calories to log.
+          <span
+            className={cn(
+              "text-xs",
+              withinLimits
+                ? "text-muted-foreground"
+                : "font-medium text-red-600 dark:text-red-400",
+            )}
+          >
+            {withinLimits
+              ? "Add a name and calories to log."
+              : `One entry can hold up to ${MAX_MEAL_CALORIES.toLocaleString("en-US")} kcal and ${MAX_MACRO_GRAMS.toLocaleString("en-US")} g of each macro. Check for a typo.`}
           </span>
         )}
       </div>

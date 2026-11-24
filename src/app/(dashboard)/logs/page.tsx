@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LogsIcon, UploadIcon } from "~/components/dashboard/icons";
@@ -6,10 +7,17 @@ import { SaveToKitchenButton } from "~/components/dashboard/save-to-kitchen-butt
 import { FREE_HISTORY_DAYS } from "~/lib/billing/constants";
 import { fetchSubscription } from "~/lib/billing/subscription";
 import { recentHistoryStart } from "~/lib/date";
-import { fetchMealPage, groupMealsByDay, parseMealCursor } from "~/lib/meals";
+import {
+  fetchDayTotals,
+  fetchMealPage,
+  groupMealsByDay,
+  parseMealCursor,
+} from "~/lib/meals";
 import { createClient } from "~/lib/supabase/server";
 import { getUserTimeZone } from "~/lib/timezone";
 import { DeleteMealButton } from "./delete-meal-button";
+
+export const metadata: Metadata = { title: "Logs" };
 
 const PAGE_SIZE = 20;
 
@@ -41,6 +49,10 @@ export default async function LogsPage({
   });
   const days = groupMealsByDay(meals.slice(0, PAGE_SIZE), timeZone);
   const lastMeal = meals.length > PAGE_SIZE ? meals[PAGE_SIZE - 1] : undefined;
+  // A day can straddle two pages; headers show the whole day regardless.
+  const dayTotals = await fetchDayTotals(supabase, user.id, timeZone, days, {
+    since,
+  });
 
   if (days.length === 0) {
     return (
@@ -82,7 +94,7 @@ export default async function LogsPage({
             Logs
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Meals on this page, grouped by day.
+            Your meals, newest first, grouped by day.
           </p>
         </div>
         <Link
@@ -95,43 +107,60 @@ export default async function LogsPage({
       </div>
 
       <div className="flex flex-col gap-6">
-        {days.map((day) => (
-          <section
-            key={day.key}
-            className="overflow-hidden rounded-xl border border-border bg-card shadow-sm"
-          >
-            <div className="flex items-center justify-between border-b border-border px-5 py-3">
-              <h2 className="font-semibold">{day.label}</h2>
-              <span className="text-sm text-muted-foreground">
-                {day.meals.length} {day.meals.length === 1 ? "meal" : "meals"} ·{" "}
-                <span className="font-semibold text-foreground">
-                  {Math.round(day.total).toLocaleString()} kcal
+        {days.map((day) => {
+          const whole = dayTotals.get(day.key) ?? {
+            total: day.total,
+            count: day.meals.length,
+          };
+          // Only the first and last day on a page can be split.
+          const continues =
+            whole.count > day.meals.length
+              ? `Showing ${day.meals.length} of this day's ${whole.count} meals. The rest are on another page.`
+              : null;
+          return (
+            <section
+              key={day.key}
+              className="overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 border-b border-border px-5 py-3">
+                <h2 className="font-semibold">{day.label}</h2>
+                <span className="text-sm text-muted-foreground">
+                  {whole.count} {whole.count === 1 ? "meal" : "meals"} ·{" "}
+                  <span className="font-semibold text-foreground">
+                    {Math.round(whole.total).toLocaleString()} kcal
+                  </span>
                 </span>
-              </span>
-            </div>
-            <div className="divide-y divide-border">
-              {day.meals.map((meal) => (
-                <MealRow
-                  key={meal.id}
-                  meal={meal}
-                  action={
-                    <div className="flex items-center gap-0.5">
-                      <SaveToKitchenButton
-                        variant="icon"
-                        defaultName={meal.dishName}
-                        mealId={meal.id}
-                      />
-                      <DeleteMealButton
-                        mealId={meal.id}
-                        dishName={meal.dishName}
-                      />
-                    </div>
-                  }
-                />
-              ))}
-            </div>
-          </section>
-        ))}
+                {continues && (
+                  <p className="w-full text-xs text-muted-foreground">
+                    {continues}
+                  </p>
+                )}
+              </div>
+              <div className="divide-y divide-border">
+                {day.meals.map((meal) => (
+                  <MealRow
+                    key={meal.id}
+                    meal={meal}
+                    timeZone={timeZone}
+                    action={
+                      <div className="flex items-center gap-0.5">
+                        <SaveToKitchenButton
+                          variant="icon"
+                          defaultName={meal.dishName}
+                          mealId={meal.id}
+                        />
+                        <DeleteMealButton
+                          mealId={meal.id}
+                          dishName={meal.dishName}
+                        />
+                      </div>
+                    }
+                  />
+                ))}
+              </div>
+            </section>
+          );
+        })}
       </div>
 
       {(before || lastMeal) && (

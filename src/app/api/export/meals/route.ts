@@ -38,8 +38,17 @@ export async function GET() {
 
   const timeZone = await getUserTimeZone();
 
+  // Local date and time first (what people sort and filter by in a
+  // spreadsheet), with the exact UTC instant kept at the end.
+  const timeFormat = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
   const header = [
-    "eaten_at",
+    "date",
+    "time",
     "dish_name",
     "serving",
     "cuisine",
@@ -50,6 +59,7 @@ export async function GET() {
     "fiber_g",
     "sugar_g",
     "confidence",
+    "eaten_at_utc",
   ];
 
   const lines = [header.map(csvCell).join(",")];
@@ -58,7 +68,8 @@ export async function GET() {
       for (const m of meals) {
         lines.push(
           [
-            m.eatenAt,
+            toDateParam(new Date(m.eatenAt), timeZone),
+            timeFormat.format(new Date(m.eatenAt)),
             m.dishName,
             m.servingSummary ?? "",
             m.cuisine ?? "",
@@ -69,6 +80,7 @@ export async function GET() {
             m.fiber,
             m.sugar,
             m.confidence ?? "",
+            m.eatenAt,
           ]
             .map(csvCell)
             .join(","),
@@ -82,7 +94,9 @@ export async function GET() {
       { status: 503 },
     );
   }
-  const csv = lines.join("\r\n");
+  // The byte-order mark tells Excel the file is UTF-8; without it, dish names
+  // with accents or non-Latin script open as garbled characters.
+  const csv = `﻿${lines.join("\r\n")}`;
   const today = toDateParam(new Date(), timeZone);
 
   return new NextResponse(csv, {

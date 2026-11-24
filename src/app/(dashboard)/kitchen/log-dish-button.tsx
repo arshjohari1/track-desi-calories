@@ -2,8 +2,11 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { CheckIcon, PlusIcon } from "~/components/dashboard/icons";
+import { withNetworkFallback } from "~/lib/action-client";
 import { cn } from "~/lib/utils";
 import { logKitchenDish } from "./actions";
+
+const logKitchenDishSafely = withNetworkFallback(logKitchenDish);
 
 /** How long the green "Logged" confirmation stays before the button returns. */
 const CONFIRMATION_MS = 2000;
@@ -43,7 +46,7 @@ export function LogDishButton({
   const handleLog = () => {
     setError(null);
     startTransition(async () => {
-      const result = await logKitchenDish(dishId);
+      const result = await logKitchenDishSafely(dishId);
       if (result.ok) setDone(true);
       else setError(result.error);
     });
