@@ -8,6 +8,7 @@
       "!.codex/release",
       "!.codex/commercial",
       "!.claude/worktrees",
+      "!.claude/skills",
       "!supabase/.temp",
       "!supabase/.branches"
     ]
