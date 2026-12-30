@@ -115,7 +115,7 @@ Never commit `.env.local`, expose the service-role key to the browser, or use `S
 
 ## Free launch (billing off)
 
-`CHALLENGE_EDITION=true` (the default, named for the original Congressional App Challenge build) runs the app without paid plans. Signed-in users get unlimited saved dishes, full history, trends, and export, purchase prompts are hidden, and new checkout sessions are refused. AI scans are still limited to `FREE_DAILY_SCANS` a day per account, enforced in Postgres. A scan is refunded only if the AI call failed before it was charged. Authentication, onboarding, RLS, and admin authorization remain enforced. No subscription rows are modified to grant this access.
+`CHALLENGE_EDITION=true` (the default, named for the original Congressional App Challenge build) runs the app without paid plans. Signed-in users get unlimited saved dishes, full history, trends, and export, purchase prompts are hidden, and new checkout sessions are refused. AI scans are still limited to `FREE_DAILY_SCANS` a day per account, enforced in Postgres. All free accounts together also share `FREE_SITE_DAILY_SCANS` a day (UTC), which limits the AI bill if someone opens many accounts. A scan is refunded only if the AI call failed before it was charged. Authentication, onboarding, RLS, and admin authorization remain enforced. No subscription rows are modified to grant this access.
 
 To turn on the Free and Premium plans later, set `CHALLENGE_EDITION=false` and redeploy; configure and test Stripe before accepting payments. Signed Stripe webhooks remain enabled; existing paid subscriptions are not canceled by the free launch.
 

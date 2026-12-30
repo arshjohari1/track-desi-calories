@@ -18,8 +18,9 @@ const tables = {
     "id,user_id,dish_name,image_url,calories,protein,carbs,fat,fiber,sugar,eaten_at,kitchen_dish_id",
   kitchen_dishes: "id,user_id",
   scan_events:
-    "id,user_id,type,created_at,image_digest,analysis_ready,estimate_attempts,estimate_started_at",
+    "id,user_id,type,created_at,image_digest,analysis_ready,estimate_attempts,estimate_started_at,free_scan_day",
   scan_quota_timezones: "user_id,time_zone",
+  free_scan_days: "day,scans",
 };
 
 for (const [table, columns] of Object.entries(tables)) {

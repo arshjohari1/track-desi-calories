@@ -10,12 +10,15 @@ export function ScanLimitCard({
   message,
   needsPayment = false,
   canUpgrade = true,
+  siteLimit = false,
 }: {
   message: string;
   /** A renewal failed: the fix is updating payment, not upgrading. */
   needsPayment?: boolean;
   /** False while billing is off: there is no plan to offer. */
   canUpgrade?: boolean;
+  /** The whole site is out of free scans for today, not just this account. */
+  siteLimit?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-4 rounded-xl border border-orange-600/30 bg-orange-600/5 p-5 sm:p-6">
@@ -27,7 +30,9 @@ export function ScanLimitCard({
           <h3 className="font-semibold">
             {needsPayment
               ? "Scans are limited until your payment goes through"
-              : "That's your free scans for today"}
+              : siteLimit
+                ? "No more AI scans today"
+                : "That's your free scans for today"}
           </h3>
           <p className="mt-1 text-sm text-muted-foreground">{message}</p>
         </div>

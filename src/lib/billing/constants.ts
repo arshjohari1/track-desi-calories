@@ -11,6 +11,12 @@
 /** AI scans (photo or label) a free user gets per day, reset at their local midnight. */
 export const FREE_DAILY_SCANS = 2;
 
+/**
+ * Free AI scans per UTC day across the whole site, so opening many accounts
+ * can't run up the AI bill. Premium scans are neither counted nor blocked.
+ */
+export const FREE_SITE_DAILY_SCANS = 100;
+
 /** Saved Kitchen dishes a free user may keep. Premium is unlimited. */
 export const FREE_KITCHEN_DISHES = 3;
 

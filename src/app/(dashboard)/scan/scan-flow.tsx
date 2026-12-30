@@ -86,6 +86,8 @@ export function ScanFlow({
   // Set when the free daily scan limit is hit — swaps the dropzone for an
   // upgrade prompt rather than a red error.
   const [limitMessage, setLimitMessage] = useState<string | null>(null);
+  // The whole site is out of free scans, not just this account.
+  const [siteLimit, setSiteLimit] = useState(false);
   // Premium fair-use spacing: when the next scan is allowed (epoch ms).
   const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
   const endCooldown = useCallback(() => setCooldownUntil(null), []);
@@ -198,7 +200,11 @@ export function ScanFlow({
         setStep("upload");
         return;
       }
-      if (err instanceof ScanRequestError && err.code === "scan_limit") {
+      if (
+        err instanceof ScanRequestError &&
+        (err.code === "scan_limit" || err.code === "site_limit")
+      ) {
+        setSiteLimit(err.code === "site_limit");
         setLimitMessage(err.message);
         setImageUrl(null);
         setThumbUrl(null);
@@ -271,6 +277,7 @@ export function ScanFlow({
           message={limitMessage}
           needsPayment={needsPayment}
           canUpgrade={canUpgrade}
+          siteLimit={siteLimit}
         />
       )}
 

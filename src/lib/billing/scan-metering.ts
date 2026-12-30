@@ -7,6 +7,7 @@ import { endOfDay, isValidTimeZone, startOfDay } from "~/lib/date";
 import { createAdminClient } from "~/lib/supabase/admin";
 import {
   FREE_DAILY_SCANS,
+  FREE_SITE_DAILY_SCANS,
   PREMIUM_FAIR_USE_SCANS_PER_MONTH,
 } from "./constants";
 
@@ -72,19 +73,37 @@ export async function reserveScan(
 ): Promise<ScanResult> {
   try {
     const { data, error } = await createAdminClient()
-      .rpc("reserve_scan", {
+      .rpc("reserve_scan_with_site_cap", {
         p_user_id: userId,
         p_type: type,
         p_time_zone: timeZone,
         p_image_digest: type === "meal" ? imageDigest(image) : null,
-        // Never bypass the quota, including while billing is off.
-        p_challenge: false,
         p_free_limit: FREE_DAILY_SCANS,
         p_fair_use_limit: PREMIUM_FAIR_USE_SCANS_PER_MONTH,
+        p_site_limit: FREE_SITE_DAILY_SCANS,
       })
-      .single<{ event_id: string | null; retry_after_seconds: number }>();
+      .single<{
+        event_id: string | null;
+        retry_after_seconds: number;
+        site_full: boolean;
+      }>();
     if (error || !data) throw error ?? new Error("Missing scan reservation");
     if (data.event_id) return { eventId: data.event_id };
+
+    if (data.site_full) {
+      // Worth knowing about: real demand, or someone farming accounts.
+      console.warn("[scan/reserve] site-wide free scan cap reached");
+      return {
+        response: NextResponse.json(
+          {
+            error:
+              "TrackDesiCalories has used all of its free AI scans for today. Please try again tomorrow.",
+            code: "site_limit",
+          },
+          { status: 503 },
+        ),
+      };
+    }
 
     if (data.retry_after_seconds > 0) {
       const minutes = Math.ceil(data.retry_after_seconds / 60);
@@ -134,10 +153,9 @@ export async function markAnalysisReady(eventId: string): Promise<void> {
 
 export async function refundScan(eventId: string): Promise<void> {
   try {
-    const { error } = await createAdminClient()
-      .from("scan_events")
-      .delete()
-      .eq("id", eventId);
+    const { error } = await createAdminClient().rpc("refund_scan", {
+      p_event_id: eventId,
+    });
     if (error) console.error("[scan/refund]", error);
   } catch (error) {
     console.error("[scan/refund]", error);

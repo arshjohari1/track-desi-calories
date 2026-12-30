@@ -457,6 +457,75 @@ try {
     );
   }
 
+  // Site-wide cap: many accounts together can't exceed it, and neither deleting
+  // an account nor a repeated refund lowers the count.
+  const today = new Date().toISOString().slice(0, 10);
+  const siteCount = async () =>
+    check(
+      await admin
+        .from("free_scan_days")
+        .select("scans")
+        .eq("day", today)
+        .single(),
+    ).scans;
+  const setSiteCount = async (scans) =>
+    check(await admin.from("free_scan_days").upsert({ day: today, scans }));
+  const countBefore = await siteCount();
+  try {
+    await setSiteCount(97);
+    const crowd = [];
+    for (let i = 0; i < 5; i++) crowd.push(await createUser(secondary));
+    const rush = await Promise.all(
+      crowd.flatMap((user) => [
+        scans.reserveScan(user, "meal", timeZone, "photo"),
+        scans.reserveScan(user, "label", timeZone, "photo"),
+      ]),
+    );
+    const wins = rush.filter((x) => x.eventId);
+    assert.equal(wins.length, 3);
+    for (const { response } of rush.filter((x) => x.response)) {
+      assert.equal(response.status, 503);
+      assert.equal((await response.json()).code, "site_limit");
+    }
+    assert.equal(await siteCount(), 100);
+    // A blocked scan doesn't use up the account's own allowance.
+    const recorded = await Promise.all(
+      crowd.map((user) => count("scan_events", user)),
+    );
+    assert.equal(
+      recorded.reduce((a, b) => a + b, 0),
+      3,
+    );
+    await Promise.all([
+      scans.refundScan(wins[0].eventId),
+      scans.refundScan(wins[0].eventId),
+    ]);
+    assert.equal(await siteCount(), 99);
+    for (const user of crowd) {
+      check(await admin.auth.admin.deleteUser(user));
+      users.splice(users.indexOf(user), 1);
+    }
+    assert.equal(await siteCount(), 99);
+    await setSiteCount(100);
+    await premium(id, true);
+    check(await admin.from("scan_events").delete().eq("user_id", id));
+    assert.ok((await scans.reserveScan(id, "meal", timeZone, "photo")).eventId);
+    assert.equal(await siteCount(), 100);
+    assert.ok(
+      (await primary.from("free_scan_days").select("scans")).error,
+      "users can't read the site counter",
+    );
+    assert.ok(
+      (await primary.rpc("refund_scan", { p_event_id: randomUUID() })).error,
+    );
+  } finally {
+    await setSiteCount(countBefore);
+    await premium(id, false);
+  }
+  console.log(
+    "PASS Site cap: concurrent accounts share the last scans; deletions keep the count, refunds return one, Premium is exempt",
+  );
+
   // Account deletion removes the user and every row that belongs to them.
   env.CHALLENGE_EDITION = "false";
   const deletion = load("src/lib/account-deletion.ts");

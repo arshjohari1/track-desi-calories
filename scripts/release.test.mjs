@@ -117,8 +117,8 @@ function reserveScan(freeLaunch, response) {
     "~/lib/supabase/admin": {
       createAdminClient: () => ({
         rpc(name, params) {
-          assert.equal(name, "reserve_scan");
-          assert.equal(params.p_challenge, false, "quota is never bypassed");
+          assert.equal(name, "reserve_scan_with_site_cap");
+          assert.equal(params.p_site_limit, 100);
           assert.equal(params.p_free_limit, 2);
           assert.equal(params.p_fair_use_limit, 300);
           return { single: async () => ({ data: response, error: null }) };
@@ -141,6 +141,13 @@ test("free launch scan reservations enforce the daily limit", async () => {
   });
   assert.equal(blocked.response.status, 402);
   assert.equal((await blocked.response.json()).code, "scan_limit");
+  const full = await reserveScan(true, {
+    event_id: null,
+    retry_after_seconds: 0,
+    site_full: true,
+  });
+  assert.equal(full.response.status, 503);
+  assert.equal((await full.response.json()).code, "site_limit");
 });
 
 test("a failed scan is refunded only when the AI call was not charged", async () => {
