@@ -1,3 +1,6 @@
+import { NETWORK_ERROR_MESSAGE } from "~/lib/action-client";
+import { storableImage } from "~/lib/image-limits";
+
 /**
  * Browser-side helpers shared by the meal-photo and nutrition-label scan flows.
  * Only imported by client components, so it ships to the browser bundle.
@@ -86,12 +89,23 @@ export async function fileToCompressedDataUrl(
  * page view. 320px covers that slot at 3x DPR with room for a larger view later,
  * and lands around 20-30 KB instead.
  */
-export function dataUrlToThumbnail(
+export async function dataUrlToThumbnail(
   dataUrl: string,
-  maxDim = 320,
-  quality = 0.8,
-): Promise<string> {
-  return resizeDataUrl(dataUrl, maxDim, quality);
+): Promise<string | null> {
+  // Step down only for unusual images; a typical photo fits on the first try.
+  // If the browser can't redraw it at all, keep the meal and drop the photo.
+  for (const [maxDim, quality] of [
+    [320, 0.8],
+    [320, 0.6],
+    [240, 0.6],
+    [160, 0.5],
+  ]) {
+    const thumbnail = storableImage(
+      await resizeDataUrl(dataUrl, maxDim, quality),
+    );
+    if (thumbnail) return thumbnail;
+  }
+  return null;
 }
 
 /**
@@ -102,29 +116,48 @@ export function dataUrlToThumbnail(
 export class ScanRequestError extends Error {
   code?: string;
   status: number;
-  constructor(message: string, status: number, code?: string) {
+  /** Seconds until a retry is allowed (Premium fair-use spacing). */
+  retryAfterSeconds?: number;
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    retryAfterSeconds?: number,
+  ) {
     super(message);
     this.name = "ScanRequestError";
     this.status = status;
     this.code = code;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
 export async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    // fetch only rejects when there's no response at all; its own message
+    // ("Failed to fetch", "Load failed"…) means nothing to a user.
+    throw new ScanRequestError(NETWORK_ERROR_MESSAGE, 0, "network");
+  }
   const data = (await res.json().catch(() => ({}))) as Partial<T> & {
     error?: string;
     code?: string;
+    retryAfterSeconds?: number;
   };
   if (!res.ok) {
     throw new ScanRequestError(
       data.error ?? "Something went wrong. Please try again.",
       res.status,
       data.code,
+      typeof data.retryAfterSeconds === "number"
+        ? data.retryAfterSeconds
+        : undefined,
     );
   }
   return data as T;

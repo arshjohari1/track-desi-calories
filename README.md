@@ -24,6 +24,75 @@ Next.js 16 App Router, React 19, TypeScript, Tailwind CSS 4, Supabase Auth/Postg
 
 ## Local development
 
+**Keep the submitted Challenge edition online throughout judging. Commercial
+development and review stay local until deployment is explicitly authorized.**
+
+### Isolated commercial development
+
+Use this workflow to work on billing and Free/Premium limits. Keep Docker running
+in the system tray; its Desktop window can be closed. These commands create a
+separate local Supabase project (`tdc-commercial-local`, ports 55320–55329), apply
+the repository migrations there, and leave any existing Supabase instance alone.
+
+```sh
+pnpm commercial:setup
+pnpm commercial:seed  # optional disposable Free and Premium demo accounts
+pnpm dev:commercial
+```
+
+Open `http://127.0.0.1:3100`. The launcher sets `CHALLENGE_EDITION=false`, forces
+the local backend, rejects live Stripe keys, and uses a placeholder AI key so
+billing review cannot consume paid AI credit. It reads only Stripe test keys and
+price IDs from the existing `.env.local`; that file is never changed. Generated
+local credentials and demo login details are ignored under `.codex/commercial/`.
+The Next.js startup message still lists `.env.local`, but the launcher's process
+environment takes precedence over its hosted connection values.
+
+The seeded accounts use sample meals clearly labeled `Demo:`. Premium in this
+fixture is a local entitlement for UI review, not a purchased Stripe subscription.
+Google OAuth is not configured in this isolated backend; use email/password.
+
+For hosted Checkout browser testing, run `pnpm commercial:listen` in a separate
+terminal **before** starting `pnpm dev:commercial`. The listener writes its own
+signing secret only to the ignored commercial environment file. Restart the
+frontend if it was already running. It forwards only test-mode billing events
+to localhost, refuses enabled registered webhook endpoints, and prints no signing
+secret. Keep both terminals running while completing Stripe's sandbox form with
+Stripe test cards and fictional billing details. Ctrl+C stops the listener.
+
+```sh
+pnpm test:billing       # real local DB; disposable users; no AI or Stripe charges
+pnpm build:commercial  # local production build with the isolated environment
+pnpm test:stripe        # running localhost server + Stripe test API required
+```
+
+The billing checks exercise concurrent scan and Kitchen limits, refund/estimate
+handling, Premium cooldowns, protected billing columns, account isolation, manual
+entry/re-logs after downgrade, history restrictions, Trends/CSV gates, and the
+Challenge bypass.
+
+`pnpm test:stripe` verifies the configured prices, creates and expires real
+Managed Payments test Checkout sessions, opens Billing Portal sessions, and
+uses test-clock subscriptions for both plans to test renewals, failed-payment
+recovery, end-of-period cancellation, and duplicate/late webhook events. It
+replays signed event envelopes containing real Stripe test resources through
+the running localhost webhook. It refuses live keys and enabled registered
+webhook endpoints, changes no Stripe account configuration, and cleans up its
+test users and clock customers/subscriptions. It does not complete the hosted
+Checkout form; that browser payment flow remains a separate review step.
+
+The commercial return page confirms the checkout's account ownership and payment
+state, then waits for webhook-backed Premium access. A success URL alone never
+unlocks access or displays a paid-plan confirmation. Repeated checkout requests
+for the same account/plan reuse a short-lived Stripe idempotency key.
+
+Stop the frontend with Ctrl+C in its terminal, then run `pnpm commercial:stop`
+to stop only this backend while preserving its data. Run `pnpm commercial:setup`
+again to resume or apply new local migrations. Never use `--linked`, `--all`,
+`--no-backup`, deployment commands, or a hosted database URL for this workflow.
+
+### Original Challenge development
+
 Use Node.js 24 and the pnpm version in `package.json`.
 
 ```sh
@@ -37,7 +106,7 @@ pnpm dev
 | `NEXT_PUBLIC_SUPABASE_URL` | Hosted Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public Supabase anon key; data access is constrained by RLS |
 | `AI_GATEWAY_API_KEY` | Server-only Vercel AI Gateway key with available credit |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-only admin key for scan refunds and the admin page |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-only key required for scan and Kitchen writes, Stripe webhooks, and the admin page |
 | `CHALLENGE_EDITION` | Defaults to `true`: all signed-in users receive full access |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Optional Stripe billing configuration |
 | `STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_ANNUAL` | Optional recurring Stripe price IDs |
@@ -49,6 +118,17 @@ Never commit `.env.local`, expose the service-role key to the browser, or use `S
 The submission defaults to Challenge edition. It grants unlimited scans, saved dishes, full history, trends, and export to authenticated users, replaces purchase prompts, and refuses new checkout sessions. Authentication, onboarding, RLS, and admin authorization remain enforced. Usage records are still collected. No subscription rows are modified to grant this access.
 
 Keep this edition available throughout judging. To restore normal free/paid tiers later, set `CHALLENGE_EDITION=false` and redeploy; configure and test Stripe before accepting payments. Signed Stripe webhooks remain enabled; existing paid subscriptions are not canceled by enabling Challenge edition.
+
+### Billing rollout
+
+Rehearse billing on localhost with the isolated commercial workflow above.
+Hosted migrations, Preview deployments, and production rollout require explicit
+deployment authorization; the following release checklist is for that later step.
+Apply billing migrations to the authorized target and configure its service-role key before deploying.
+
+Configure Managed Payments and an eligible product tax code on the Stripe Premium product. Create the $10 monthly and $70 annual USD prices, enable the Customer Portal, and set the Stripe variables above. Subscribe the HTTPS endpoint `/api/stripe/webhook` to `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, and `invoice.payment_failed`. Use the signing secret from that endpoint. Enable Stripe Checkout's single-subscription redirect in the Stripe dashboard.
+
+Before switching production, verify both prices, renewals, a failed-payment recovery, and cancellation through the end of the paid period. Verify the plan badge, the Free limits, and Premium history, Trends, and CSV export with both Free and Premium accounts.
 
 ## Release checks
 

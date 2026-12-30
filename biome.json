@@ -6,6 +6,7 @@
       "!.next",
       "!.agents",
       "!.codex/release",
+      "!.codex/commercial",
       "!.claude/worktrees",
       "!supabase/.temp",
       "!supabase/.branches"

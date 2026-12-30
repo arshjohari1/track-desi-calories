@@ -122,6 +122,12 @@ export function recentDateParams(
   );
 }
 
+/** Local midnight at the beginning of the last `count` calendar days. */
+export function recentHistoryStart(timeZone: string, count: number): Date {
+  const [first] = recentDateParams(timeZone, count);
+  return parseDateParam(first, timeZone) ?? startOfDay(timeZone);
+}
+
 /** Midnight (in `timeZone`) starting the day `date` falls on, or today by default. */
 export function startOfDay(timeZone: string, date: Date = new Date()): Date {
   return zonedMidnight(dayPartsInTz(date, timeZone), timeZone);
@@ -169,10 +175,15 @@ export function parseDateParam(
 }
 
 /**
- * Friendly label for a day in `timeZone`: "Today", "Yesterday", or e.g.
- * "Saturday, July 18".
+ * Every date/time the app shows is formatted in this fixed locale. The server
+ * and the browser would otherwise each use their own default locale, so the
+ * same day could render as "Saturday, July 18" on the server and
+ * "Saturday 18 July" in the browser and trip a hydration mismatch.
  */
-export function formatDayLabel(date: Date, timeZone: string): string {
+export const DISPLAY_LOCALE = "en-US";
+
+/** "Today", "Yesterday", or null for any other day. */
+function relativeDayLabel(date: Date, timeZone: string): string | null {
   const key = toDateParam(date, timeZone);
   const todayKey = toDateParam(new Date(), timeZone);
 
@@ -184,10 +195,43 @@ export function formatDayLabel(date: Date, timeZone: string): string {
   const yesterdayNoon = new Date(todayMidnight.getTime() - 12 * 60 * 60 * 1000);
   if (key === toDateParam(yesterdayNoon, timeZone)) return "Yesterday";
 
-  return date.toLocaleDateString(undefined, {
+  return null;
+}
+
+/**
+ * Friendly label for a day in `timeZone`: "Today", "Yesterday", or e.g.
+ * "Saturday, July 18".
+ */
+export function formatDayLabel(date: Date, timeZone: string): string {
+  return (
+    relativeDayLabel(date, timeZone) ??
+    date.toLocaleDateString(DISPLAY_LOCALE, {
+      timeZone,
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+    })
+  );
+}
+
+/** Compact day label for tight rows: "Today", "Yesterday", or "Sat, Jul 18". */
+export function formatShortDayLabel(date: Date, timeZone: string): string {
+  return (
+    relativeDayLabel(date, timeZone) ??
+    date.toLocaleDateString(DISPLAY_LOCALE, {
+      timeZone,
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+    })
+  );
+}
+
+/** Wall-clock time in `timeZone`, e.g. "7:30 PM". */
+export function formatTime(date: Date, timeZone: string): string {
+  return date.toLocaleTimeString(DISPLAY_LOCALE, {
     timeZone,
-    weekday: "long",
-    month: "long",
-    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
   });
 }

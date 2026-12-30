@@ -1,38 +1,68 @@
 "use server";
 
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { FREE_KITCHEN_DISHES } from "~/lib/billing/constants";
+import { env } from "~/env";
+import {
+  FREE_HISTORY_DAYS,
+  FREE_KITCHEN_DISHES,
+} from "~/lib/billing/constants";
 import { fetchSubscription } from "~/lib/billing/subscription";
-import { fetchKitchenDishCount } from "~/lib/kitchen";
+import { parseDateParam, recentHistoryStart, toDateParam } from "~/lib/date";
+import { storableImage } from "~/lib/image-limits";
+import {
+  MAX_MACRO_GRAMS,
+  MAX_MEAL_CALORIES,
+  mealFieldError,
+  withinMealLimits,
+} from "~/lib/meal-limits";
+import { resolveEatenAt } from "~/lib/meal-time-server";
+import { editableNutritionSchema } from "~/lib/nutrition-schema";
+import {
+  describePortion,
+  isValidPortion,
+  MAX_PORTION,
+  MIN_PORTION,
+  scaleNutrition,
+} from "~/lib/portion";
+import { createAdminClient } from "~/lib/supabase/admin";
 import { createClient } from "~/lib/supabase/server";
+import { getUserTimeZone } from "~/lib/timezone";
 
 export type KitchenResult =
   | { ok: true }
   | { ok: false; error: string; code?: "duplicate" | "limit" };
 
-/**
- * The free tier caps saved dishes at {@link FREE_KITCHEN_DISHES}; premium is
- * unlimited. Returns an error result when the limit is hit, or null to proceed.
- * Enforced at every save action so a client can't route around it.
- */
-async function checkKitchenLimit(
-  supabase: SupabaseClient,
+async function insertKitchenDish(
   userId: string,
-): Promise<KitchenResult | null> {
-  const { isPremium } = await fetchSubscription(supabase, userId);
-  if (isPremium) return null;
-
-  const count = await fetchKitchenDishCount(supabase, userId);
-  if (count >= FREE_KITCHEN_DISHES) {
-    return {
-      ok: false,
-      code: "limit",
-      error: `Your free plan saves up to ${FREE_KITCHEN_DISHES} dishes. Go Premium for an unlimited Kitchen.`,
-    };
+  dish: Record<string, unknown>,
+): Promise<KitchenResult> {
+  try {
+    const { data, error } = await createAdminClient().rpc("save_kitchen_dish", {
+      p_user_id: userId,
+      p_dish: dish,
+      p_challenge: env.CHALLENGE_EDITION === "true",
+      p_free_limit: FREE_KITCHEN_DISHES,
+    });
+    if (error?.code === UNIQUE_VIOLATION) {
+      return { ok: false, error: DUPLICATE_MESSAGE, code: "duplicate" };
+    }
+    if (error) throw error;
+    if (data === false) {
+      return {
+        ok: false,
+        code: "limit",
+        error: `Your free plan saves up to ${FREE_KITCHEN_DISHES} dishes. Go Premium for an unlimited Kitchen.`,
+      };
+    }
+    if (data !== true) throw new Error("Missing Kitchen save result");
+  } catch (error) {
+    console.error("[saveKitchenDish]", error);
+    return { ok: false, error: "Couldn't save this dish. Please try again." };
   }
-  return null;
+  revalidatePath("/kitchen");
+  revalidatePath("/dashboard");
+  return { ok: true };
 }
 
 /** Postgres unique_violation — the (user_id, lower(name)) index rejected a dupe. */
@@ -49,16 +79,16 @@ const DUPLICATE_MESSAGE =
 const saveDishSchema = z.object({
   name: z.string().min(1).max(200),
   source: z.enum(["photo", "label"]),
-  thumbUrl: z.string().max(2_000_000).nullable(),
+  thumbUrl: z.string().max(1_000_000).nullable(),
   servingSummary: z.string().max(500).nullable(),
   cuisine: z.string().max(120).nullable(),
   isSouthAsian: z.boolean(),
-  calories: z.number().min(0).max(20_000),
-  protein: z.number().min(0).max(5_000),
-  carbs: z.number().min(0).max(5_000),
-  fat: z.number().min(0).max(5_000),
-  fiber: z.number().min(0).max(5_000),
-  sugar: z.number().min(0).max(5_000),
+  calories: z.number().min(0).max(MAX_MEAL_CALORIES),
+  protein: z.number().min(0).max(MAX_MACRO_GRAMS),
+  carbs: z.number().min(0).max(MAX_MACRO_GRAMS),
+  fat: z.number().min(0).max(MAX_MACRO_GRAMS),
+  fiber: z.number().min(0).max(MAX_MACRO_GRAMS),
+  sugar: z.number().min(0).max(MAX_MACRO_GRAMS),
   confidence: z.enum(["low", "medium", "high"]),
   prepAnswers: z
     .array(
@@ -82,7 +112,9 @@ export async function saveDishToKitchen(
   if (!parsed.success) {
     return {
       ok: false,
-      error: "That dish is missing some details — rescan it.",
+      error:
+        mealFieldError(parsed.error.issues[0]?.path[0]) ??
+        "Some details of this dish are missing. Please try again.",
     };
   }
 
@@ -94,17 +126,13 @@ export async function saveDishToKitchen(
     return { ok: false, error: "You need to be signed in to save a dish." };
   }
 
-  const limit = await checkKitchenLimit(supabase, user.id);
-  if (limit) return limit;
-
   const d = parsed.data;
-  const { error } = await supabase.from("kitchen_dishes").insert({
-    user_id: user.id,
+  return insertKitchenDish(user.id, {
     name: d.name.trim(),
     source: d.source,
     cuisine: d.cuisine,
     is_south_asian: d.isSouthAsian,
-    thumb_url: d.thumbUrl,
+    thumb_url: storableImage(d.thumbUrl),
     serving_summary: d.servingSummary,
     calories: d.calories,
     protein: d.protein,
@@ -117,18 +145,6 @@ export async function saveDishToKitchen(
     assumptions: d.assumptions,
     tip: d.tip,
   });
-
-  if (error) {
-    if (error.code === UNIQUE_VIOLATION) {
-      return { ok: false, error: DUPLICATE_MESSAGE, code: "duplicate" };
-    }
-    console.error("[saveDishToKitchen]", error);
-    return { ok: false, error: "Couldn't save this dish. Please try again." };
-  }
-
-  revalidatePath("/kitchen");
-  revalidatePath("/dashboard");
-  return { ok: true };
 }
 
 const saveMealSchema = z.object({
@@ -163,31 +179,37 @@ export async function saveMealToKitchen(
     return { ok: false, error: "You need to be signed in to save a dish." };
   }
 
-  const limit = await checkKitchenLimit(supabase, user.id);
-  if (limit) return limit;
-
-  const { data: meal, error: readError } = await supabase
+  const [{ isPremium }, timeZone] = await Promise.all([
+    fetchSubscription(supabase, user.id),
+    getUserTimeZone(),
+  ]);
+  let mealQuery = supabase
     .from("meals")
     .select(
       "dish_name, serving_summary, cuisine, is_south_asian, image_url, calories, protein, carbs, fat, fiber, sugar, confidence, assumptions, tip",
     )
     .eq("id", parsed.data.mealId)
-    .eq("user_id", user.id)
-    .single();
+    .eq("user_id", user.id);
+  if (!isPremium) {
+    mealQuery = mealQuery.gte(
+      "eaten_at",
+      recentHistoryStart(timeZone, FREE_HISTORY_DAYS).toISOString(),
+    );
+  }
+  const { data: meal, error: readError } = await mealQuery.single();
 
   if (readError || !meal) {
     return { ok: false, error: "Couldn't find that meal." };
   }
 
-  const { error } = await supabase.from("kitchen_dishes").insert({
-    user_id: user.id,
+  return insertKitchenDish(user.id, {
     name: parsed.data.name.trim(),
     // Meals don't record which flow produced them; a photo is the safe default
     // and only affects a label on the card.
     source: "photo",
     cuisine: meal.cuisine,
     is_south_asian: meal.is_south_asian,
-    thumb_url: meal.image_url,
+    thumb_url: storableImage(meal.image_url),
     serving_summary: meal.serving_summary,
     calories: meal.calories,
     protein: meal.protein,
@@ -200,29 +222,31 @@ export async function saveMealToKitchen(
     assumptions: meal.assumptions ?? [],
     tip: meal.tip,
   });
-
-  if (error) {
-    if (error.code === UNIQUE_VIOLATION) {
-      return { ok: false, error: DUPLICATE_MESSAGE, code: "duplicate" };
-    }
-    console.error("[saveMealToKitchen]", error);
-    return { ok: false, error: "Couldn't save this dish. Please try again." };
-  }
-
-  revalidatePath("/kitchen");
-  revalidatePath("/dashboard");
-  return { ok: true };
 }
 
+const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
 /**
- * Log a saved dish as a meal eaten now.
+ * Log a saved dish as a meal.
  *
  * The macros come from the stored row, never from the client — the browser only
  * says *which* dish, so a tampered request can't invent a 0-calorie biryani.
+ * The client may only choose a portion multiplier (½×, 2×…) and, from a past
+ * day on the dashboard, which day it was eaten (logged at midday that day).
  */
-export async function logKitchenDish(dishId: string): Promise<KitchenResult> {
+export async function logKitchenDish(
+  dishId: string,
+  opts: { portion?: number; day?: string } = {},
+): Promise<KitchenResult> {
   if (!z.string().uuid().safeParse(dishId).success) {
     return { ok: false, error: "Couldn't find that dish." };
+  }
+  const portion = opts.portion ?? 1;
+  if (!isValidPortion(portion)) {
+    return {
+      ok: false,
+      error: `Pick a portion from ${MIN_PORTION}× to ${MAX_PORTION}×.`,
+    };
   }
 
   const supabase = await createClient();
@@ -231,6 +255,25 @@ export async function logKitchenDish(dishId: string): Promise<KitchenResult> {
   } = await supabase.auth.getUser();
   if (!user) {
     return { ok: false, error: "You need to be signed in to log a meal." };
+  }
+
+  let eatenAt: string | undefined;
+  if (opts.day) {
+    const timeZone = await getUserTimeZone();
+    const midnight = DAY_PATTERN.test(opts.day)
+      ? parseDateParam(opts.day, timeZone)
+      : null;
+    if (!midnight) return { ok: false, error: "That date doesn't look right." };
+    // Today means now; an earlier day gets midday, a neutral meal time.
+    if (opts.day !== toDateParam(new Date(), timeZone)) {
+      const when = await resolveEatenAt(
+        supabase,
+        user.id,
+        new Date(midnight.getTime() + 12 * 60 * 60 * 1000).toISOString(),
+      );
+      if (!when.ok) return { ok: false, error: when.error };
+      eatenAt = when.eatenAt;
+    }
   }
 
   const { data: dish, error: readError } = await supabase
@@ -246,24 +289,39 @@ export async function logKitchenDish(dishId: string): Promise<KitchenResult> {
     return { ok: false, error: "Couldn't find that dish." };
   }
 
+  const amounts = scaleNutrition(
+    {
+      calories: Number(dish.calories) || 0,
+      protein: Number(dish.protein) || 0,
+      carbs: Number(dish.carbs) || 0,
+      fat: Number(dish.fat) || 0,
+      fiber: Number(dish.fiber) || 0,
+      sugar: Number(dish.sugar) || 0,
+    },
+    portion,
+  );
+  if (!withinMealLimits(amounts)) {
+    return {
+      ok: false,
+      error:
+        "That portion is more than one entry can hold. Pick a smaller one.",
+    };
+  }
+
   const { error: insertError } = await supabase.from("meals").insert({
     user_id: user.id,
     kitchen_dish_id: dish.id,
     dish_name: dish.name,
-    serving_summary: dish.serving_summary,
+    serving_summary: describePortion(dish.serving_summary, portion),
     cuisine: dish.cuisine,
     is_south_asian: dish.is_south_asian,
-    image_url: dish.thumb_url,
-    calories: dish.calories,
-    protein: dish.protein,
-    carbs: dish.carbs,
-    fat: dish.fat,
-    fiber: dish.fiber,
-    sugar: dish.sugar,
+    image_url: storableImage(dish.thumb_url),
+    ...amounts,
     confidence: dish.confidence,
     assumptions: dish.assumptions ?? [],
     tip: dish.tip,
-    // eaten_at defaults to now() — a Kitchen log is always "just now".
+    // Undefined leaves the column default (now).
+    eaten_at: eatenAt,
   });
 
   if (insertError) {
@@ -288,6 +346,67 @@ export async function logKitchenDish(dishId: string): Promise<KitchenResult> {
   revalidatePath("/dashboard");
   revalidatePath("/logs");
   revalidatePath("/kitchen");
+  return { ok: true };
+}
+
+const updateDishSchema = editableNutritionSchema.extend({ id: z.uuid() });
+
+export type UpdateDishInput = z.input<typeof updateDishSchema>;
+
+/**
+ * Rename a saved dish or correct its portion and numbers. Meals already logged
+ * from it keep the values they were logged with; only future re-logs change.
+ */
+export async function updateKitchenDish(
+  input: UpdateDishInput,
+): Promise<KitchenResult> {
+  const parsed = updateDishSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error:
+        mealFieldError(parsed.error.issues[0]?.path[0]) ??
+        "Some details of this dish are missing. Please try again.",
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { ok: false, error: "You need to be signed in to edit a dish." };
+  }
+
+  const d = parsed.data;
+  const { data, error } = await supabase
+    .from("kitchen_dishes")
+    .update({
+      name: d.name,
+      serving_summary: d.servingSummary,
+      calories: d.calories,
+      protein: d.protein,
+      carbs: d.carbs,
+      fat: d.fat,
+      fiber: d.fiber,
+      sugar: d.sugar,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", d.id)
+    .eq("user_id", user.id)
+    .select("id");
+
+  if (error?.code === UNIQUE_VIOLATION) {
+    return { ok: false, error: DUPLICATE_MESSAGE, code: "duplicate" };
+  }
+  if (error) {
+    console.error("[updateKitchenDish]", error);
+    return { ok: false, error: "Couldn't save this dish. Please try again." };
+  }
+  if (!data?.length) return { ok: false, error: "Couldn't find that dish." };
+
+  revalidatePath("/kitchen");
+  revalidatePath("/dashboard");
   return { ok: true };
 }
 

@@ -2,8 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { TrashIcon } from "~/components/dashboard/icons";
+import { withNetworkFallback } from "~/lib/action-client";
 import { cn } from "~/lib/utils";
 import { deleteMeal } from "./actions";
+
+const deleteMealSafely = withNetworkFallback(deleteMeal);
 
 /**
  * Trash button for a logged meal. Clicking it asks for confirmation inline
@@ -24,7 +27,7 @@ export function DeleteMealButton({
   const handleDelete = () => {
     setError(null);
     startTransition(async () => {
-      const result = await deleteMeal(mealId);
+      const result = await deleteMealSafely(mealId);
       if (!result.ok) {
         setError(result.error);
         setConfirming(false);
@@ -57,18 +60,30 @@ export function DeleteMealButton({
   }
 
   return (
-    <button
-      type="button"
-      onClick={() => setConfirming(true)}
-      aria-label={`Delete ${dishName}`}
-      title={error ?? `Delete ${dishName}`}
-      className={cn(
-        // Finger-sized on touch screens, compact again once there's a cursor.
-        "flex size-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 sm:size-8 dark:hover:bg-red-950/40",
-        error && "text-red-600",
+    // The error used to live only in the button's hover tooltip, which touch
+    // screens never show, so a failed delete looked like nothing happened.
+    <div className="flex flex-col items-end gap-1">
+      <button
+        type="button"
+        onClick={() => setConfirming(true)}
+        aria-label={`Delete ${dishName}`}
+        title={`Delete ${dishName}`}
+        className={cn(
+          // Finger-sized on touch screens, compact again once there's a cursor.
+          "flex size-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 sm:size-8 dark:hover:bg-red-950/40",
+          error && "text-red-600",
+        )}
+      >
+        <TrashIcon className="size-4" />
+      </button>
+      {error && (
+        <p
+          role="alert"
+          className="max-w-44 text-right text-xs text-red-600 dark:text-red-400"
+        >
+          {error}
+        </p>
       )}
-    >
-      <TrashIcon className="size-4" />
-    </button>
+    </div>
   );
 }

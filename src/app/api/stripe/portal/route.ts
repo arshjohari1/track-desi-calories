@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { billingOrigin } from "~/lib/billing/origin";
 import { fetchSubscription } from "~/lib/billing/subscription";
 import { getStripe } from "~/lib/stripe";
 import { createClient } from "~/lib/supabase/server";
@@ -34,12 +35,17 @@ export async function POST(req: Request) {
     );
   }
 
-  const origin = req.headers.get("origin") ?? new URL(req.url).origin;
+  const origin = billingOrigin(req);
+  if (!origin)
+    return NextResponse.json(
+      { error: "Please open billing from this app." },
+      { status: 403 },
+    );
 
   try {
     const session = await stripe.billingPortal.sessions.create({
       customer: subscription.stripeCustomerId,
-      return_url: `${origin}/settings`,
+      return_url: `${origin}/settings?tab=billing`,
     });
     return NextResponse.json({ url: session.url });
   } catch (err) {

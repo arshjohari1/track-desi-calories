@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LogsIcon, UploadIcon } from "~/components/dashboard/icons";
@@ -5,31 +6,28 @@ import { MealRow } from "~/components/dashboard/meal-row";
 import { SaveToKitchenButton } from "~/components/dashboard/save-to-kitchen-button";
 import { FREE_HISTORY_DAYS } from "~/lib/billing/constants";
 import { fetchSubscription } from "~/lib/billing/subscription";
-import { startOfDay } from "~/lib/date";
-import { fetchMeals, groupMealsByDay } from "~/lib/meals";
+import { recentHistoryStart, toDateParam } from "~/lib/date";
+import { mealDateBounds, toTimeInput } from "~/lib/meal-time";
+import {
+  fetchDayTotals,
+  fetchMealPage,
+  groupMealsByDay,
+  parseMealCursor,
+  toEditableMeal,
+} from "~/lib/meals";
 import { createClient } from "~/lib/supabase/server";
 import { getUserTimeZone } from "~/lib/timezone";
 import { DeleteMealButton } from "./delete-meal-button";
+import { EditMealButton } from "./edit-meal-button";
+
+export const metadata: Metadata = { title: "Logs" };
 
 const PAGE_SIZE = 20;
-const MAX_LIMIT = 200;
-
-/**
- * "Load older meals" bumps `?limit=` and re-fetches from the top rather than
- * paging with a cursor. Slightly wasteful, but it needs no client state and
- * every row carries a base64 thumbnail, so the ceiling matters more than the
- * redundancy: without one, a long history would pull megabytes per view.
- */
-function parseLimit(raw: string | undefined): number {
-  const n = Number.parseInt(raw ?? "", 10);
-  if (!Number.isFinite(n) || n < PAGE_SIZE) return PAGE_SIZE;
-  return Math.min(n, MAX_LIMIT);
-}
 
 export default async function LogsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ limit?: string }>;
+  searchParams: Promise<{ before?: string }>;
 }) {
   const supabase = await createClient();
   const {
@@ -37,22 +35,29 @@ export default async function LogsPage({
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const limit = parseLimit((await searchParams).limit);
+  const before = parseMealCursor((await searchParams).before);
   const timeZone = await getUserTimeZone();
   const subscription = await fetchSubscription(supabase, user.id);
 
   // Free users see a rolling recent window; premium sees the full history.
   const since = subscription.isPremium
     ? undefined
-    : startOfDay(
-        timeZone,
-        new Date(Date.now() - FREE_HISTORY_DAYS * 24 * 60 * 60 * 1000),
-      );
+    : recentHistoryStart(timeZone, FREE_HISTORY_DAYS);
+  // Days a meal can be moved to when edited.
+  const bounds = mealDateBounds(timeZone, subscription.isPremium);
 
-  const meals = await fetchMeals(supabase, user.id, { limit, since });
-  const days = groupMealsByDay(meals, timeZone);
-  // A full page back means there are probably older meals still unfetched.
-  const hasMore = meals.length >= limit && limit < MAX_LIMIT;
+  const meals = await fetchMealPage(supabase, user.id, {
+    since,
+    before,
+    limit: PAGE_SIZE + 1,
+    includeImages: true,
+  });
+  const days = groupMealsByDay(meals.slice(0, PAGE_SIZE), timeZone);
+  const lastMeal = meals.length > PAGE_SIZE ? meals[PAGE_SIZE - 1] : undefined;
+  // A day can straddle two pages; headers show the whole day regardless.
+  const dayTotals = await fetchDayTotals(supabase, user.id, timeZone, days, {
+    since,
+  });
 
   if (days.length === 0) {
     return (
@@ -60,18 +65,28 @@ export default async function LogsPage({
         <span className="flex size-14 items-center justify-center rounded-full bg-muted text-muted-foreground">
           <LogsIcon className="size-7" />
         </span>
-        <h1 className="text-2xl font-bold tracking-tight">Logs</h1>
+        <h1 className="text-3xl font-medium tracking-[-0.035em] sm:text-4xl">
+          Logs
+        </h1>
         <p className="max-w-sm text-sm text-muted-foreground">
-          Your meal history and daily totals will appear here once you start
-          logging.
+          {before
+            ? "There are no older meals in this history window."
+            : subscription.isPremium
+              ? "Your meal history will appear here once you start logging."
+              : `No meals in the last ${FREE_HISTORY_DAYS} days. Premium includes your full history.`}
         </p>
         <Link
-          href="/scan"
+          href={before ? "/logs" : "/scan"}
           className="mt-1 flex items-center gap-2 rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700"
         >
           <UploadIcon className="size-4" />
-          Scan your first meal
+          {before ? "Back to newest meals" : "Log a meal"}
         </Link>
+        {!subscription.isPremium && (
+          <Link href="/pricing" className="text-sm font-medium underline">
+            See Premium
+          </Link>
+        )}
       </div>
     );
   }
@@ -80,9 +95,11 @@ export default async function LogsPage({
     <div className="mx-auto max-w-3xl">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Logs</h1>
+          <h1 className="text-3xl font-medium tracking-[-0.035em] sm:text-4xl">
+            Logs
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Every meal you&apos;ve logged, grouped by day with daily totals.
+            Your meals, newest first, grouped by day.
           </p>
         </div>
         <Link
@@ -95,54 +112,90 @@ export default async function LogsPage({
       </div>
 
       <div className="flex flex-col gap-6">
-        {days.map((day) => (
-          <section
-            key={day.key}
-            className="overflow-hidden rounded-xl border border-border bg-card shadow-sm"
-          >
-            <div className="flex items-center justify-between border-b border-border px-5 py-3">
-              <h2 className="font-semibold">{day.label}</h2>
-              <span className="text-sm text-muted-foreground">
-                {day.meals.length} {day.meals.length === 1 ? "meal" : "meals"} ·{" "}
-                <span className="font-semibold text-foreground">
-                  {Math.round(day.total).toLocaleString()} kcal
+        {days.map((day) => {
+          const whole = dayTotals.get(day.key) ?? {
+            total: day.total,
+            count: day.meals.length,
+          };
+          // Only the first and last day on a page can be split.
+          const continues =
+            whole.count > day.meals.length
+              ? `Showing ${day.meals.length} of this day's ${whole.count} meals. The rest are on another page.`
+              : null;
+          return (
+            <section
+              key={day.key}
+              className="overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 border-b border-border px-5 py-3">
+                <h2 className="font-semibold">{day.label}</h2>
+                <span className="text-sm text-muted-foreground">
+                  {whole.count} {whole.count === 1 ? "meal" : "meals"} ·{" "}
+                  <span className="font-semibold text-foreground">
+                    {Math.round(whole.total).toLocaleString()} kcal
+                  </span>
                 </span>
-              </span>
-            </div>
-            <div className="divide-y divide-border">
-              {day.meals.map((meal) => (
-                <MealRow
-                  key={meal.id}
-                  meal={meal}
-                  action={
-                    <div className="flex items-center gap-0.5">
-                      <SaveToKitchenButton
-                        variant="icon"
-                        defaultName={meal.dishName}
-                        mealId={meal.id}
-                      />
-                      <DeleteMealButton
-                        mealId={meal.id}
-                        dishName={meal.dishName}
-                      />
-                    </div>
-                  }
-                />
-              ))}
-            </div>
-          </section>
-        ))}
+                {continues && (
+                  <p className="w-full text-xs text-muted-foreground">
+                    {continues}
+                  </p>
+                )}
+              </div>
+              <div className="divide-y divide-border">
+                {day.meals.map((meal) => (
+                  <MealRow
+                    key={meal.id}
+                    meal={meal}
+                    timeZone={timeZone}
+                    action={
+                      <div className="flex items-center gap-0.5">
+                        <EditMealButton
+                          meal={toEditableMeal(meal)}
+                          date={toDateParam(new Date(meal.eatenAt), timeZone)}
+                          time={toTimeInput(new Date(meal.eatenAt), timeZone)}
+                          bounds={bounds}
+                        />
+                        <SaveToKitchenButton
+                          variant="icon"
+                          defaultName={meal.dishName}
+                          mealId={meal.id}
+                        />
+                        <DeleteMealButton
+                          mealId={meal.id}
+                          dishName={meal.dishName}
+                        />
+                      </div>
+                    }
+                  />
+                ))}
+              </div>
+            </section>
+          );
+        })}
       </div>
 
-      {hasMore && (
-        <div className="mt-6 flex justify-center">
-          <Link
-            href={`/logs?limit=${Math.min(limit + PAGE_SIZE, MAX_LIMIT)}`}
-            className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted"
-          >
-            Load older meals
-          </Link>
-        </div>
+      {(before || lastMeal) && (
+        <nav
+          aria-label="Meal history pages"
+          className="mt-6 flex justify-center gap-3"
+        >
+          {before && (
+            <Link
+              href="/logs"
+              className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-muted"
+            >
+              Newest meals
+            </Link>
+          )}
+          {lastMeal && (
+            <Link
+              href={`/logs?before=${encodeURIComponent(`${lastMeal.eatenAt},${lastMeal.id}`)}`}
+              className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-muted"
+            >
+              Older meals
+            </Link>
+          )}
+        </nav>
       )}
 
       {!subscription.isPremium && (
@@ -151,8 +204,8 @@ export default async function LogsPage({
             Showing your last {FREE_HISTORY_DAYS} days
           </p>
           <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-            Go Premium to see your full history, unlock trends, and export your
-            data as CSV.
+            Older meals stay saved. Premium includes your full history, Trends,
+            and CSV export. Manual entry stays free.
           </p>
           <Link
             href="/pricing"

@@ -1,24 +1,33 @@
 "use client";
 
-import Link from "next/link";
 import { useActionState, useState } from "react";
-import {
-  ManageBillingButton,
-  UpgradeButton,
-} from "~/components/billing/upgrade-button";
+import { BillingPanel } from "~/components/billing/billing-panel";
 import { ThemeToggle } from "~/components/theme-toggle";
-import { PLANS, type PlanId } from "~/lib/billing/constants";
+import type { PlanId } from "~/lib/billing/constants";
+import type { ScanUsage } from "~/lib/billing/scan-metering";
+import type { CalorieGoal } from "~/lib/calorie-goal";
 import type { Units } from "~/lib/units";
 import { cn } from "~/lib/utils";
 import { type AccountState, updateFullName } from "./actions";
+import { CalorieGoalForm } from "./calorie-goal-form";
+import { DeleteAccount } from "./delete-account";
 import { ProfileForm, type ProfileValues } from "./profile-form";
 
 export type BillingInfo = {
   isChallengeEdition: boolean;
   isPremium: boolean;
+  inGracePeriod: boolean;
+  graceUntil: string | null;
   plan: PlanId | null;
   status: string | null;
   currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  scheduledPlan: PlanId | null;
+  scheduledChangeAt: string | null;
+  hasBillingAccount: boolean;
+  timeZone: string;
+  scanUsage: ScanUsage | null;
+  kitchenCount: number;
 };
 
 const tabs = [
@@ -32,7 +41,15 @@ type Tab = (typeof tabs)[number]["key"];
 const inputClass =
   "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500";
 
-function AccountTab({ fullName, email }: { fullName: string; email: string }) {
+function AccountTab({
+  fullName,
+  email,
+  hasSubscription,
+}: {
+  fullName: string;
+  email: string;
+  hasSubscription: boolean;
+}) {
   const [state, formAction, isPending] = useActionState<AccountState, FormData>(
     updateFullName,
     {},
@@ -125,101 +142,9 @@ function AccountTab({ fullName, email }: { fullName: string; email: string }) {
         </p>
         <ThemeToggle />
       </section>
+
+      <DeleteAccount hasSubscription={hasSubscription} />
     </div>
-  );
-}
-
-function BillingTab({ billing }: { billing: BillingInfo }) {
-  if (billing.isChallengeEdition) {
-    return (
-      <section className="rounded-xl border border-border bg-card p-6">
-        <h2 className="text-lg font-semibold">Challenge edition</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          All features are free during Congressional App Challenge judging. No
-          subscription or payment details needed.
-        </p>
-        <p className="mt-4 text-sm">
-          Unlimited meal and label scans, saved Kitchen dishes, full meal
-          history, trends, and CSV export are included.
-        </p>
-      </section>
-    );
-  }
-  const periodEnd = billing.currentPeriodEnd
-    ? new Date(billing.currentPeriodEnd).toLocaleDateString(undefined, {
-        year: "numeric",
-        month: "long",
-        day: "numeric",
-      })
-    : null;
-  const canceling = billing.status === "canceled";
-  const planLabel = billing.plan
-    ? billing.plan === "annual"
-      ? "Annual"
-      : "Monthly"
-    : null;
-
-  return (
-    <section className="rounded-xl border border-border bg-card p-6">
-      <h2 className="mb-1 text-lg font-semibold">Plan &amp; billing</h2>
-      <p className="mb-6 text-sm text-muted-foreground">
-        {billing.isPremium
-          ? "You're on Premium — thanks for supporting the app."
-          : "You're on the free plan."}
-      </p>
-
-      <div className="flex flex-col gap-4">
-        <div className="flex items-center justify-between rounded-lg border border-border bg-muted/30 px-4 py-3">
-          <div>
-            <p className="font-semibold">
-              {billing.isPremium ? "Premium" : "Free"}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {billing.isPremium
-                ? `${planLabel ? `${planLabel} · ` : ""}${
-                    canceling && periodEnd
-                      ? `access until ${periodEnd}`
-                      : periodEnd
-                        ? `renews ${periodEnd}`
-                        : "active"
-                  }`
-                : `${PLANS.annual.priceLabel}/yr or ${PLANS.monthly.priceLabel}/mo for unlimited scans, full history, trends & export`}
-            </p>
-          </div>
-          <span
-            className={cn(
-              "rounded-full px-2.5 py-0.5 text-xs font-semibold",
-              billing.isPremium
-                ? "bg-orange-600/10 text-orange-700 dark:text-orange-400"
-                : "bg-muted text-muted-foreground",
-            )}
-          >
-            {billing.isPremium ? "Premium" : "Free"}
-          </span>
-        </div>
-
-        {billing.isPremium ? (
-          <ManageBillingButton className="self-start rounded-lg border border-border px-5 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-60">
-            Manage billing
-          </ManageBillingButton>
-        ) : (
-          <div className="flex flex-wrap items-center gap-3">
-            <UpgradeButton
-              plan="annual"
-              className="rounded-lg bg-orange-600 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-orange-700 disabled:opacity-60"
-            >
-              Go Premium — {PLANS.annual.priceLabel}/yr
-            </UpgradeButton>
-            <Link
-              href="/pricing"
-              className="text-sm font-medium text-muted-foreground underline underline-offset-2 transition-colors hover:text-foreground"
-            >
-              Compare plans
-            </Link>
-          </div>
-        )}
-      </div>
-    </section>
   );
 }
 
@@ -228,20 +153,26 @@ export function SettingsClient({
   defaultUnits,
   fullName,
   email,
+  calorieGoal,
   billing,
+  initialTab = "account",
 }: {
   profile: ProfileValues;
   defaultUnits: Units;
   fullName: string;
   email: string;
+  calorieGoal: CalorieGoal & { recommended: number | null };
   billing: BillingInfo;
+  initialTab?: Tab;
 }) {
-  const [activeTab, setActiveTab] = useState<Tab>("account");
+  const [activeTab, setActiveTab] = useState<Tab>(initialTab);
 
   return (
     <div className="mx-auto max-w-5xl">
       <div className="mb-8">
-        <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
+        <h1 className="text-3xl font-medium tracking-[-0.035em] sm:text-4xl">
+          Settings
+        </h1>
         <p className="mt-1 text-muted-foreground">
           Manage your account and profile.
         </p>
@@ -273,12 +204,32 @@ export function SettingsClient({
         {/* Tab content */}
         <div>
           {activeTab === "account" && (
-            <AccountTab fullName={fullName} email={email} />
+            <AccountTab
+              fullName={fullName}
+              email={email}
+              hasSubscription={
+                !billing.isChallengeEdition &&
+                (billing.isPremium ||
+                  billing.status === "past_due" ||
+                  billing.status === "unpaid")
+              }
+            />
           )}
           {activeTab === "profile" && (
-            <ProfileForm profile={profile} defaultUnits={defaultUnits} />
+            <div className="space-y-8">
+              <ProfileForm
+                profile={profile}
+                defaultUnits={defaultUnits}
+                customGoal={calorieGoal.custom ? calorieGoal.target : null}
+              />
+              <CalorieGoalForm
+                target={calorieGoal.target}
+                custom={calorieGoal.custom}
+                recommended={calorieGoal.recommended}
+              />
+            </div>
           )}
-          {activeTab === "billing" && <BillingTab billing={billing} />}
+          {activeTab === "billing" && <BillingPanel billing={billing} />}
         </div>
       </div>
     </div>

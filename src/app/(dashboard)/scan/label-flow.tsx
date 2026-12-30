@@ -1,16 +1,17 @@
 "use client";
 
-import Link from "next/link";
-import { useRef, useState } from "react";
-import {
-  CheckIcon,
-  LabelIcon,
-  LogsIcon,
-  PlusIcon,
-  UploadIcon,
-} from "~/components/dashboard/icons";
+import { useCallback, useRef, useState } from "react";
+import { LabelIcon, PlusIcon, UploadIcon } from "~/components/dashboard/icons";
 import { SaveToKitchenButton } from "~/components/dashboard/save-to-kitchen-button";
+import { ScanCooldownCard } from "~/components/dashboard/scan-cooldown-card";
 import { ScanLimitCard } from "~/components/dashboard/scan-limit-card";
+import { dropZoneClass, Viewfinder } from "~/components/dashboard/viewfinder";
+import { LoggedCard } from "~/components/meals/logged-card";
+import {
+  MealTimeField,
+  mealTimeInFuture,
+} from "~/components/meals/meal-time-field";
+import { withNetworkFallback } from "~/lib/action-client";
 import {
   type AmountInput,
   type AmountMode,
@@ -22,13 +23,25 @@ import {
   scaleMacros,
 } from "~/lib/label";
 import {
+  MAX_MACRO_GRAMS,
+  MAX_MEAL_CALORIES,
+  withinMealLimits,
+} from "~/lib/meal-limits";
+import {
+  type MealDateBounds,
+  type MealTime,
+  mealTimeToIso,
+} from "~/lib/meal-time";
+import {
   dataUrlToThumbnail,
   fileToCompressedDataUrl,
   postJson,
   ScanRequestError,
 } from "~/lib/scan-client";
-import { cn } from "~/lib/utils";
+import { cn, withOccurrenceKeys } from "~/lib/utils";
 import { logMeal } from "./actions";
+
+const logMealSafely = withNetworkFallback(logMeal);
 
 type Step = "upload" | "reading" | "result";
 type LogState = "idle" | "saving" | "saved";
@@ -93,7 +106,17 @@ function limitDecimals(value: string, places = 2): string {
   return value.slice(0, dot + 1 + places);
 }
 
-export function LabelFlow() {
+export function LabelFlow({
+  needsPayment = false,
+  bounds,
+  initialMealTime,
+}: {
+  /** A renewal failed: point the scan-limit card at billing. */
+  needsPayment?: boolean;
+  bounds: MealDateBounds;
+  /** Pre-picked day when arriving from a past day on the dashboard. */
+  initialMealTime: MealTime;
+}) {
   const [step, setStep] = useState<Step>("upload");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   // The display-sized copy we persist. The full-size `imageUrl` above is what
@@ -104,6 +127,9 @@ export function LabelFlow() {
   // Set when the free daily scan limit is hit — swaps the dropzone for an
   // upgrade prompt rather than a red error.
   const [limitMessage, setLimitMessage] = useState<string | null>(null);
+  // Premium fair-use spacing: when the next scan is allowed (epoch ms).
+  const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
+  const endCooldown = useCallback(() => setCooldownUntil(null), []);
   const [dragActive, setDragActive] = useState(false);
 
   // Editable per-serving values (strings so the fields can be cleared/typed).
@@ -122,6 +148,8 @@ export function LabelFlow() {
 
   const [logState, setLogState] = useState<LogState>("idle");
   const [logError, setLogError] = useState<string | null>(null);
+  const [mealTime, setMealTime] = useState<MealTime>(initialMealTime);
+  const timeInFuture = mealTimeInFuture(mealTime, bounds.today);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const amountInputRef = useRef<HTMLInputElement>(null);
@@ -197,6 +225,15 @@ export function LabelFlow() {
       setAmountMode("servings");
       setStep("result");
     } catch (err) {
+      if (err instanceof ScanRequestError && err.code === "fair_use_cooldown") {
+        setCooldownUntil(
+          Date.now() + (err.retryAfterSeconds ?? 15 * 60) * 1000,
+        );
+        setImageUrl(null);
+        setThumbUrl(null);
+        setStep("upload");
+        return;
+      }
       if (err instanceof ScanRequestError && err.code === "scan_limit") {
         setLimitMessage(err.message);
         setImageUrl(null);
@@ -241,6 +278,7 @@ export function LabelFlow() {
   };
   const factor = computeFactor(amount);
   const scaled = scaleMacros(perServing, factor);
+  const scaledWithinLimits = withinMealLimits(scaled);
 
   // "Whole pack" amount derived from the label, or null when the label doesn't
   // say how big the pack is (then we ask the user for the total).
@@ -302,7 +340,7 @@ export function LabelFlow() {
   const handleLog = async () => {
     setLogError(null);
     setLogState("saving");
-    const result = await logMeal({
+    const result = await logMealSafely({
       image: thumbUrl,
       dishName: (productName.trim() || "Packaged food").slice(0, 200),
       servingSummary: formatAmountEaten(amount),
@@ -322,6 +360,7 @@ export function LabelFlow() {
         }).`,
       ].slice(0, 20),
       tip: null,
+      eatenAt: mealTimeToIso(mealTime),
     });
     if (result.ok) {
       setLogState("saved");
@@ -341,7 +380,13 @@ export function LabelFlow() {
         </p>
       )}
 
-      {limitMessage && <ScanLimitCard message={limitMessage} />}
+      {limitMessage && (
+        <ScanLimitCard message={limitMessage} needsPayment={needsPayment} />
+      )}
+
+      {cooldownUntil !== null && (
+        <ScanCooldownCard availableAt={cooldownUntil} onReady={endCooldown} />
+      )}
 
       <input
         ref={fileInputRef}
@@ -351,7 +396,7 @@ export function LabelFlow() {
         className="hidden"
       />
 
-      {step === "upload" && !limitMessage && (
+      {step === "upload" && !limitMessage && cooldownUntil === null && (
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
@@ -359,18 +404,17 @@ export function LabelFlow() {
             e.preventDefault();
             setDragActive(true);
           }}
-          onDragLeave={() => setDragActive(false)}
+          onDragLeave={(e) => {
+            // Moving over the zone's own children fires dragleave too;
+            // only clear the highlight once the pointer really leaves.
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setDragActive(false);
+            }
+          }}
           onDrop={onDrop}
-          className={cn(
-            "flex w-full flex-col items-center justify-center gap-4 rounded-xl border-2 border-dashed bg-card px-6 py-16 text-center transition-colors",
-            dragActive
-              ? "border-orange-600 bg-orange-600/5"
-              : "border-border hover:border-orange-600/60 hover:bg-muted/40",
-          )}
+          className={dropZoneClass(dragActive)}
         >
-          <span className="flex size-14 items-center justify-center rounded-full bg-orange-600/10 text-orange-600">
-            <LabelIcon className="size-7" />
-          </span>
+          <Viewfinder icon={LabelIcon} active={dragActive} />
           <div>
             <p className="font-semibold">Snap the nutrition label</p>
             <p className="mt-1 max-w-sm text-sm text-muted-foreground">
@@ -694,15 +738,18 @@ export function LabelFlow() {
             <div className="rounded-xl border border-border bg-card p-5">
               <h3 className="text-sm font-semibold">What we read</h3>
               <ul className="mt-2 space-y-1.5">
-                {reading.notes.map((note) => (
-                  <li
-                    key={note}
-                    className="flex gap-2 text-sm text-muted-foreground"
-                  >
-                    <span className="mt-2 size-1 shrink-0 rounded-full bg-orange-600" />
-                    {note}
-                  </li>
-                ))}
+                {withOccurrenceKeys(reading.notes, (n) => n).map(
+                  ({ key, item: note }) => (
+                    <li
+                      // The model can repeat a note, so text alone isn't unique.
+                      key={key}
+                      className="flex gap-2 text-sm text-muted-foreground"
+                    >
+                      <span className="mt-2 size-1 shrink-0 rounded-full bg-orange-600" />
+                      {note}
+                    </li>
+                  ),
+                )}
               </ul>
             </div>
           )}
@@ -714,68 +761,63 @@ export function LabelFlow() {
           )}
 
           {logState === "saved" ? (
-            <div className="flex flex-col gap-3 rounded-xl border border-green-600/30 bg-green-600/5 p-5">
-              <div className="flex items-center gap-2 font-semibold text-green-700 dark:text-green-400">
-                <CheckIcon className="size-5" />
-                Logged to your day
-              </div>
-              <p className="text-sm text-muted-foreground">
-                {scaled.calories.toLocaleString()} kcal added to today&apos;s
-                total. It&apos;s in your recent meals and logs now.
-              </p>
-              <div className="flex flex-wrap gap-3 pt-1">
-                <Link
-                  href="/dashboard"
-                  className="rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700"
+            <LoggedCard
+              calories={scaled.calories}
+              mealTime={mealTime}
+              bounds={bounds}
+              anotherLabel="Add another"
+              anotherIcon={<LabelIcon className="size-4" />}
+              onAnother={reset}
+            />
+          ) : (
+            <>
+              <MealTimeField
+                value={mealTime}
+                onChange={setMealTime}
+                bounds={bounds}
+              />
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleLog}
+                  disabled={
+                    logState === "saving" ||
+                    scaled.calories <= 0 ||
+                    !scaledWithinLimits ||
+                    timeInFuture
+                  }
+                  className="flex items-center gap-2 rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  View dashboard
-                </Link>
-                <Link
-                  href="/logs"
-                  className="flex items-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted"
-                >
-                  <LogsIcon className="size-4" />
-                  Open logs
-                </Link>
+                  {logState === "saving" ? (
+                    <>
+                      <Spinner onBrand />
+                      Logging…
+                    </>
+                  ) : (
+                    <>
+                      <PlusIcon className="size-4" />
+                      Log this meal
+                    </>
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={reset}
                   className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
-                  <LabelIcon className="size-4" />
-                  Add another
+                  <UploadIcon className="size-4" />
+                  Scan another label
                 </button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={handleLog}
-                disabled={logState === "saving" || scaled.calories <= 0}
-                className="flex items-center gap-2 rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {logState === "saving" ? (
-                  <>
-                    <Spinner />
-                    Logging…
-                  </>
-                ) : (
-                  <>
-                    <PlusIcon className="size-4" />
-                    Log this meal
-                  </>
+                {!scaledWithinLimits && (
+                  <p className="w-full text-xs font-medium text-red-600 dark:text-red-400">
+                    That amount is more than one entry can hold (
+                    {MAX_MEAL_CALORIES.toLocaleString("en-US")} kcal,{" "}
+                    {MAX_MACRO_GRAMS.toLocaleString("en-US")} g of each macro).
+                    Check the amount or the label values for a typo.
+                  </p>
                 )}
-              </button>
-              <button
-                type="button"
-                onClick={reset}
-                className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <UploadIcon className="size-4" />
-                Scan another label
-              </button>
-            </div>
+              </div>
+            </>
           )}
 
           {/* Packaged foods are the most repeated things people log, so saving
@@ -832,10 +874,14 @@ function MacroTile({ label, value }: { label: string; value: number }) {
   );
 }
 
-function Spinner() {
+/** `onBrand` for use inside an orange button, where an orange ring vanishes. */
+function Spinner({ onBrand = false }: { onBrand?: boolean }) {
   return (
     <span
-      className="size-5 animate-spin rounded-full border-2 border-orange-600 border-t-transparent"
+      className={cn(
+        "size-5 animate-spin rounded-full border-2 border-t-transparent",
+        onBrand ? "border-white" : "border-orange-600",
+      )}
       aria-hidden="true"
     />
   );

@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import { aiUnavailableResponse } from "~/lib/ai/availability";
 import { describeAiError } from "~/lib/ai/errors";
 import { estimateMacros } from "~/lib/ai/food";
 import { estimateRequestSchema } from "~/lib/ai/scan-request";
+import { beginEstimate, finishEstimate } from "~/lib/billing/scan-metering";
 import { createClient } from "~/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -16,6 +18,11 @@ export async function POST(req: Request) {
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  // Local billing rehearsal runs without a real AI key: say so plainly
+  // instead of failing at the gateway, and before any scan is metered.
+  const aiOff = aiUnavailableResponse();
+  if (aiOff) return aiOff;
 
   let body: unknown;
   try {
@@ -32,6 +39,30 @@ export async function POST(req: Request) {
     );
   }
 
+  let attempt: number | null;
+  try {
+    attempt = await beginEstimate(
+      user.id,
+      parsed.data.scanId,
+      parsed.data.image,
+    );
+  } catch (error) {
+    console.error("[scan/begin-estimate]", error);
+    return NextResponse.json(
+      { error: "The estimate is temporarily unavailable. Please try again." },
+      { status: 503 },
+    );
+  }
+  if (attempt === null) {
+    return NextResponse.json(
+      {
+        error:
+          "This scan has expired, is already estimating, or has used its available estimates. Start a new scan if needed.",
+      },
+      { status: 409 },
+    );
+  }
+
   try {
     const macros = await estimateMacros(
       parsed.data.image,
@@ -44,5 +75,7 @@ export async function POST(req: Request) {
     const { status, message, reason } = describeAiError(err);
     console.error("[scan/estimate] reason:", reason);
     return NextResponse.json({ error: message }, { status });
+  } finally {
+    await finishEstimate(parsed.data.scanId, attempt);
   }
 }

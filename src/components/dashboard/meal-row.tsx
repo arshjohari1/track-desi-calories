@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { formatShortDayLabel, formatTime } from "~/lib/date";
 import type { Meal } from "~/lib/meals";
 import { cn } from "~/lib/utils";
 import { SpiceIcon } from "./icons";
@@ -10,11 +11,23 @@ import { SpiceIcon } from "./icons";
  * whether to accept an estimate, which is the scan screen's job — once the meal
  * is logged the number is the number, and repeating "medium" on every row was
  * noise. It is still stored on the meal and shown during the scan. */
-export function MealRow({ meal, action }: { meal: Meal; action?: ReactNode }) {
-  const time = new Date(meal.eatenAt).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+export function MealRow({
+  meal,
+  timeZone,
+  showDay = false,
+  action,
+}: {
+  meal: Meal;
+  /** The user's zone. Rows render on the server, whose own zone is UTC. */
+  timeZone: string;
+  /** Prefix the day ("Yesterday · 7:30 PM") for lists that span days. */
+  showDay?: boolean;
+  action?: ReactNode;
+}) {
+  const eatenAt = new Date(meal.eatenAt);
+  const time = showDay
+    ? `${formatShortDayLabel(eatenAt, timeZone)} · ${formatTime(eatenAt, timeZone)}`
+    : formatTime(eatenAt, timeZone);
 
   return (
     // Wraps on narrow screens: with a trailing action slot, thumbnail + name +

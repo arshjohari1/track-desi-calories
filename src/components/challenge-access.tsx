@@ -1,5 +1,7 @@
-import Link from "next/link";
 import { CheckIcon } from "~/components/dashboard/icons";
+import { Reveal } from "~/components/motion/reveal";
+import { SplitText } from "~/components/motion/split-text";
+import { PillLink } from "~/components/ui/pill-link";
 
 const features = [
   "Unlimited AI meal and nutrition-label scans",
@@ -10,39 +12,59 @@ const features = [
 
 export function ChallengeAccess() {
   return (
-    <section
-      id="pricing"
-      className="border-t border-border bg-muted/30 px-4 py-16 sm:px-6 sm:py-24"
-    >
-      <div className="mx-auto max-w-3xl rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-10">
-        <p className="text-sm font-semibold text-orange-700 dark:text-orange-400">
-          Congressional App Challenge edition
-        </p>
-        <h2 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
-          Every feature. Free to explore.
-        </h2>
-        <p className="mt-4 text-muted-foreground">
-          Explore the full app during judging, with no daily scan limit and no
-          payment details needed. Create your own account to keep your meals
-          private.
-        </p>
-        <ul className="mt-6 grid gap-4 sm:grid-cols-2">
-          {features.map((feature) => (
-            <li key={feature} className="flex items-start gap-2 text-sm">
-              <CheckIcon className="mt-0.5 size-4 shrink-0 text-orange-600" />
-              {feature}
-            </li>
-          ))}
-        </ul>
-        <Link
-          href="/dashboard"
-          className="mt-8 inline-flex min-h-11 items-center justify-center rounded-lg bg-orange-600 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-orange-700"
-        >
-          Explore the app
-        </Link>
-        <p className="mt-4 text-xs text-muted-foreground">
-          For adults 18 and older. Photo-based nutrition values are estimates.
-        </p>
+    <section id="pricing" className="relative px-4 py-24 sm:px-6 sm:py-32">
+      <div className="relative mx-auto max-w-5xl">
+        <div
+          aria-hidden="true"
+          className="absolute -inset-px rounded-[2rem] bg-gradient-to-br from-[var(--turmeric)] via-orange-500 to-[var(--chili)] opacity-70"
+        />
+        <div className="surface relative overflow-hidden rounded-[2rem] p-7 sm:p-12">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-40 -right-40 size-[28rem] rounded-full bg-[radial-gradient(circle,var(--glow),transparent_65%)]"
+          />
+          <p className="eyebrow flex items-center gap-2 !text-orange-700 dark:!text-orange-400">
+            <span className="size-1.5 rounded-full bg-orange-500" />
+            Congressional App Challenge edition
+          </p>
+          <SplitText
+            as="h2"
+            className="mt-5 text-4xl leading-[1.02] font-medium tracking-[-0.035em] sm:text-6xl"
+          >
+            Every feature.{" "}
+            <span className="font-display text-orange-600 dark:text-orange-400">
+              Free to explore.
+            </span>
+          </SplitText>
+          <p className="mt-5 max-w-2xl text-lg text-muted-foreground">
+            Explore the full app during judging, with no daily scan limit and no
+            payment details needed. Create your own account to keep your meals
+            private.
+          </p>
+          <Reveal as="ul" className="mt-9 grid gap-4 sm:grid-cols-2">
+            {features.map((feature) => (
+              <li
+                key={feature}
+                data-reveal
+                className="flex items-start gap-3 rounded-2xl border border-border bg-background/50 p-4 text-[0.95rem]"
+              >
+                <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-orange-600 text-white">
+                  <CheckIcon className="size-3" />
+                </span>
+                {feature}
+              </li>
+            ))}
+          </Reveal>
+          <div className="mt-10 flex flex-wrap items-center gap-5">
+            <PillLink href="/dashboard" size="lg">
+              Explore the app
+            </PillLink>
+            <p className="text-xs text-muted-foreground">
+              For adults 18 and older. Photo-based nutrition values are
+              estimates.
+            </p>
+          </div>
+        </div>
       </div>
     </section>
   );

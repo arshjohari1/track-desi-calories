@@ -6,7 +6,14 @@ import { KitchenIcon, PlusIcon, ScanIcon } from "~/components/dashboard/icons";
  * It doesn't dead-end them: the two zero-cost logging paths (Kitchen re-logs,
  * manual entry) are right here, alongside the upgrade CTA.
  */
-export function ScanLimitCard({ message }: { message: string }) {
+export function ScanLimitCard({
+  message,
+  needsPayment = false,
+}: {
+  message: string;
+  /** A renewal failed: the fix is updating payment, not upgrading. */
+  needsPayment?: boolean;
+}) {
   return (
     <div className="flex flex-col gap-4 rounded-xl border border-orange-600/30 bg-orange-600/5 p-5 sm:p-6">
       <div className="flex items-start gap-3">
@@ -14,17 +21,21 @@ export function ScanLimitCard({ message }: { message: string }) {
           <ScanIcon className="size-5" />
         </span>
         <div>
-          <h3 className="font-semibold">That's your free scans for today</h3>
+          <h3 className="font-semibold">
+            {needsPayment
+              ? "Scans are limited until your payment goes through"
+              : "That's your free scans for today"}
+          </h3>
           <p className="mt-1 text-sm text-muted-foreground">{message}</p>
         </div>
       </div>
 
       <div className="flex flex-wrap gap-3">
         <Link
-          href="/pricing"
+          href={needsPayment ? "/settings?tab=billing" : "/pricing"}
           className="flex items-center gap-2 rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700"
         >
-          Go Premium — unlimited scans
+          {needsPayment ? "Update payment" : "Go Premium — unlimited scans"}
         </Link>
         <Link
           href="/kitchen"

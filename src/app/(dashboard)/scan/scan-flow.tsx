@@ -1,26 +1,40 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 import {
-  CheckIcon,
-  LogsIcon,
   PlusIcon,
   ScanIcon,
   SpiceIcon,
   UploadIcon,
 } from "~/components/dashboard/icons";
 import { SaveToKitchenButton } from "~/components/dashboard/save-to-kitchen-button";
+import { ScanCooldownCard } from "~/components/dashboard/scan-cooldown-card";
 import { ScanLimitCard } from "~/components/dashboard/scan-limit-card";
+import { dropZoneClass, Viewfinder } from "~/components/dashboard/viewfinder";
+import { LoggedCard } from "~/components/meals/logged-card";
+import {
+  MealTimeField,
+  mealTimeInFuture,
+} from "~/components/meals/meal-time-field";
+import { PortionPicker } from "~/components/meals/portion-picker";
+import { withNetworkFallback } from "~/lib/action-client";
 import type { FoodAnalysis, FoodMacros } from "~/lib/ai/food";
+import {
+  type MealDateBounds,
+  type MealTime,
+  mealTimeToIso,
+} from "~/lib/meal-time";
+import { describePortion, formatPortion, scaleNutrition } from "~/lib/portion";
 import {
   dataUrlToThumbnail,
   fileToCompressedDataUrl,
   postJson,
   ScanRequestError,
 } from "~/lib/scan-client";
-import { cn } from "~/lib/utils";
+import { cn, withOccurrenceKeys } from "~/lib/utils";
 import { logMeal } from "./actions";
+
+const logMealSafely = withNetworkFallback(logMeal);
 
 type Step = "upload" | "analyzing" | "questions" | "estimating" | "result";
 type LogState = "idle" | "saving" | "saved";
@@ -43,13 +57,24 @@ function isOtherOption(opt: string): boolean {
   return norm === "other" || norm.includes("specify");
 }
 
-export function ScanFlow() {
+export function ScanFlow({
+  needsPayment = false,
+  bounds,
+  initialMealTime,
+}: {
+  /** A renewal failed: point the scan-limit card at billing. */
+  needsPayment?: boolean;
+  bounds: MealDateBounds;
+  /** Pre-picked day when arriving from a past day on the dashboard. */
+  initialMealTime: MealTime;
+}) {
   const [step, setStep] = useState<Step>("upload");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   // The display-sized copy we persist. The full-size `imageUrl` above is what
   // the model sees; it never reaches the database.
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<FoodAnalysis | null>(null);
+  const [scanId, setScanId] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   // Questions whose "Other" option is selected, so a free-text field is shown.
   const [otherActive, setOtherActive] = useState<Record<string, boolean>>({});
@@ -58,9 +83,21 @@ export function ScanFlow() {
   // Set when the free daily scan limit is hit — swaps the dropzone for an
   // upgrade prompt rather than a red error.
   const [limitMessage, setLimitMessage] = useState<string | null>(null);
+  // Premium fair-use spacing: when the next scan is allowed (epoch ms).
+  const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
+  const endCooldown = useCallback(() => setCooldownUntil(null), []);
   const [dragActive, setDragActive] = useState(false);
   const [logState, setLogState] = useState<LogState>("idle");
   const [logError, setLogError] = useState<string | null>(null);
+  // How much of the estimated portion was eaten (½×, 2×…). Scales everything
+  // shown, logged and saved to the Kitchen.
+  const [portion, setPortion] = useState(1);
+  const [mealTime, setMealTime] = useState<MealTime>(initialMealTime);
+  const timeInFuture = mealTimeInFuture(mealTime, bounds.today);
+  const shown = macros ? scaleNutrition(macros, portion) : null;
+  const servingShown = macros
+    ? describePortion(macros.servingSummary, portion)
+    : null;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -69,34 +106,38 @@ export function ScanFlow() {
     setImageUrl(null);
     setThumbUrl(null);
     setAnalysis(null);
+    setScanId(null);
     setAnswers({});
     setOtherActive({});
     setMacros(null);
+    setPortion(1);
     setError(null);
     setLimitMessage(null);
     setLogState("idle");
     setLogError(null);
+    // The picked day stays: scanning several meals into yesterday is common.
   }, []);
 
-  const handleLog = useCallback(async () => {
-    if (!macros) return;
+  const handleLog = async () => {
+    if (!macros || !shown || timeInFuture) return;
     setLogError(null);
     setLogState("saving");
-    const result = await logMeal({
+    const result = await logMealSafely({
       image: thumbUrl,
       dishName: macros.dishName,
-      servingSummary: macros.servingSummary,
+      servingSummary: servingShown,
       cuisine: analysis?.cuisine ?? null,
       isSouthAsian: analysis?.isSouthAsian ?? false,
-      calories: macros.calories,
-      protein: macros.protein,
-      carbs: macros.carbs,
-      fat: macros.fat,
-      fiber: macros.fiber,
-      sugar: macros.sugar,
+      calories: shown.calories,
+      protein: shown.protein,
+      carbs: shown.carbs,
+      fat: shown.fat,
+      fiber: shown.fiber,
+      sugar: shown.sugar,
       confidence: macros.confidence,
       assumptions: macros.assumptions,
       tip: macros.tip,
+      eatenAt: mealTimeToIso(mealTime),
     });
     if (result.ok) {
       setLogState("saved");
@@ -104,7 +145,7 @@ export function ScanFlow() {
       setLogState("idle");
       setLogError(result.error);
     }
-  }, [macros, thumbUrl, analysis]);
+  };
 
   const handleFile = useCallback(async (file: File) => {
     if (!file.type.startsWith("image/")) {
@@ -115,6 +156,7 @@ export function ScanFlow() {
     setLimitMessage(null);
     setMacros(null);
     setAnalysis(null);
+    setScanId(null);
     setAnswers({});
     setOtherActive({});
 
@@ -136,13 +178,23 @@ export function ScanFlow() {
     setStep("analyzing");
 
     try {
-      const { analysis: result } = await postJson<{ analysis: FoodAnalysis }>(
-        "/api/scan/analyze",
-        { image: dataUrl },
-      );
+      const { analysis: result, scanId } = await postJson<{
+        analysis: FoodAnalysis;
+        scanId: string;
+      }>("/api/scan/analyze", { image: dataUrl });
       setAnalysis(result);
+      setScanId(scanId);
       setStep("questions");
     } catch (err) {
+      if (err instanceof ScanRequestError && err.code === "fair_use_cooldown") {
+        setCooldownUntil(
+          Date.now() + (err.retryAfterSeconds ?? 15 * 60) * 1000,
+        );
+        setImageUrl(null);
+        setThumbUrl(null);
+        setStep("upload");
+        return;
+      }
       if (err instanceof ScanRequestError && err.code === "scan_limit") {
         setLimitMessage(err.message);
         setImageUrl(null);
@@ -174,13 +226,14 @@ export function ScanFlow() {
     false;
 
   const submitAnswers = async () => {
-    if (!analysis || !imageUrl) return;
+    if (!analysis || !imageUrl || !scanId) return;
     setError(null);
     setStep("estimating");
     try {
       const { macros: result } = await postJson<{ macros: FoodMacros }>(
         "/api/scan/estimate",
         {
+          scanId,
           image: imageUrl,
           analysis: {
             dishName: analysis.dishName,
@@ -194,6 +247,7 @@ export function ScanFlow() {
         },
       );
       setMacros(result);
+      setPortion(1);
       setStep("result");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Estimate failed.");
@@ -209,7 +263,13 @@ export function ScanFlow() {
         </p>
       )}
 
-      {limitMessage && <ScanLimitCard message={limitMessage} />}
+      {limitMessage && (
+        <ScanLimitCard message={limitMessage} needsPayment={needsPayment} />
+      )}
+
+      {cooldownUntil !== null && (
+        <ScanCooldownCard availableAt={cooldownUntil} onReady={endCooldown} />
+      )}
 
       {/* Hidden file input drives every "choose a photo" affordance. */}
       <input
@@ -220,7 +280,7 @@ export function ScanFlow() {
         className="hidden"
       />
 
-      {step === "upload" && !limitMessage && (
+      {step === "upload" && !limitMessage && cooldownUntil === null && (
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
@@ -228,18 +288,17 @@ export function ScanFlow() {
             e.preventDefault();
             setDragActive(true);
           }}
-          onDragLeave={() => setDragActive(false)}
+          onDragLeave={(e) => {
+            // Moving over the zone's own children fires dragleave too;
+            // only clear the highlight once the pointer really leaves.
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setDragActive(false);
+            }
+          }}
           onDrop={onDrop}
-          className={cn(
-            "flex w-full flex-col items-center justify-center gap-4 rounded-xl border-2 border-dashed bg-card px-6 py-16 text-center transition-colors",
-            dragActive
-              ? "border-orange-600 bg-orange-600/5"
-              : "border-border hover:border-orange-600/60 hover:bg-muted/40",
-          )}
+          className={dropZoneClass(dragActive)}
         >
-          <span className="flex size-14 items-center justify-center rounded-full bg-orange-600/10 text-orange-600">
-            <ScanIcon className="size-7" />
-          </span>
+          <Viewfinder icon={ScanIcon} active={dragActive} />
           <div>
             <p className="font-semibold">Upload a photo of your meal</p>
             <p className="mt-1 max-w-sm text-sm text-muted-foreground">
@@ -461,7 +520,7 @@ export function ScanFlow() {
         </div>
       )}
 
-      {step === "result" && macros && (
+      {step === "result" && macros && shown && (
         <div className="flex flex-col gap-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-[200px_1fr]">
             {/* Calories headline */}
@@ -475,13 +534,13 @@ export function ScanFlow() {
                 />
               )}
               <span className="text-4xl font-bold tracking-tight text-orange-600">
-                {Math.round(macros.calories).toLocaleString()}
+                {Math.round(shown.calories).toLocaleString()}
               </span>
               <span className="text-sm font-semibold text-muted-foreground">
                 kcal
               </span>
               <p className="mt-1 text-xs text-muted-foreground">
-                {macros.servingSummary}
+                {servingShown}
               </p>
             </div>
 
@@ -492,7 +551,11 @@ export function ScanFlow() {
                   <h2 className="font-semibold leading-tight">
                     {macros.dishName}
                   </h2>
-                  <p className="text-xs text-muted-foreground">Per portion</p>
+                  <p className="text-xs text-muted-foreground">
+                    {portion === 1
+                      ? "Per portion"
+                      : `${formatPortion(portion)}× the estimated portion`}
+                  </p>
                 </div>
                 {/* Confidence in the numbers, not in the dish ID — see the
                     identify badge above. */}
@@ -507,11 +570,11 @@ export function ScanFlow() {
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-                <MacroTile label="Protein" value={macros.protein} />
-                <MacroTile label="Carbs" value={macros.carbs} />
-                <MacroTile label="Fat" value={macros.fat} />
-                <MacroTile label="Fiber" value={macros.fiber} />
-                <MacroTile label="Sugar" value={macros.sugar} />
+                <MacroTile label="Protein" value={shown.protein} />
+                <MacroTile label="Carbs" value={shown.carbs} />
+                <MacroTile label="Fat" value={shown.fat} />
+                <MacroTile label="Fiber" value={shown.fiber} />
+                <MacroTile label="Sugar" value={shown.sugar} />
               </div>
             </div>
           </div>
@@ -522,15 +585,19 @@ export function ScanFlow() {
                 <>
                   <h3 className="text-sm font-semibold">What we assumed</h3>
                   <ul className="mt-2 space-y-1.5">
-                    {macros.assumptions.map((a) => (
-                      <li
-                        key={a}
-                        className="flex gap-2 text-sm text-muted-foreground"
-                      >
-                        <span className="mt-2 size-1 shrink-0 rounded-full bg-orange-600" />
-                        {a}
-                      </li>
-                    ))}
+                    {withOccurrenceKeys(macros.assumptions, (x) => x).map(
+                      ({ key, item: a }) => (
+                        <li
+                          // The model can repeat an assumption, so text alone
+                          // isn't unique.
+                          key={key}
+                          className="flex gap-2 text-sm text-muted-foreground"
+                        >
+                          <span className="mt-2 size-1 shrink-0 rounded-full bg-orange-600" />
+                          {a}
+                        </li>
+                      ),
+                    )}
                   </ul>
                 </>
               )}
@@ -549,78 +616,67 @@ export function ScanFlow() {
           )}
 
           {logState === "saved" ? (
-            <div className="flex flex-col gap-3 rounded-xl border border-green-600/30 bg-green-600/5 p-5">
-              <div className="flex items-center gap-2 font-semibold text-green-700 dark:text-green-400">
-                <CheckIcon className="size-5" />
-                Logged to your day
+            <LoggedCard
+              calories={shown.calories}
+              mealTime={mealTime}
+              bounds={bounds}
+              anotherLabel="Scan another"
+              anotherIcon={<UploadIcon className="size-4" />}
+              onAnother={reset}
+            />
+          ) : (
+            <>
+              <div className="rounded-xl border border-border bg-card p-5">
+                <PortionPicker
+                  value={portion}
+                  onChange={setPortion}
+                  label="How much of it did you eat?"
+                />
               </div>
-              <p className="text-sm text-muted-foreground">
-                {Math.round(macros.calories).toLocaleString()} kcal added to
-                today&apos;s total. It&apos;s in your recent meals and logs now.
-              </p>
-              <div className="flex flex-wrap gap-3 pt-1">
-                <Link
-                  href="/dashboard"
-                  className="rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700"
+              <MealTimeField
+                value={mealTime}
+                onChange={setMealTime}
+                bounds={bounds}
+              />
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={handleLog}
+                  disabled={logState === "saving" || timeInFuture}
+                  className="flex items-center gap-2 rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  View dashboard
-                </Link>
-                <Link
-                  href="/logs"
-                  className="flex items-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted"
+                  {logState === "saving" ? (
+                    <>
+                      <Spinner onBrand />
+                      Logging…
+                    </>
+                  ) : (
+                    <>
+                      <PlusIcon className="size-4" />
+                      Log this meal
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMacros(null);
+                    setStep("questions");
+                  }}
+                  className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted"
                 >
-                  <LogsIcon className="size-4" />
-                  Open logs
-                </Link>
+                  Adjust answers
+                </button>
                 <button
                   type="button"
                   onClick={reset}
                   className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
                   <UploadIcon className="size-4" />
-                  Scan another
+                  Scan another meal
                 </button>
               </div>
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                onClick={handleLog}
-                disabled={logState === "saving"}
-                className="flex items-center gap-2 rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {logState === "saving" ? (
-                  <>
-                    <Spinner />
-                    Logging…
-                  </>
-                ) : (
-                  <>
-                    <PlusIcon className="size-4" />
-                    Log this meal
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMacros(null);
-                  setStep("questions");
-                }}
-                className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted"
-              >
-                Adjust answers
-              </button>
-              <button
-                type="button"
-                onClick={reset}
-                className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <UploadIcon className="size-4" />
-                Scan another meal
-              </button>
-            </div>
+            </>
           )}
 
           {/* Saving is offered whether or not the meal was logged — a dish worth
@@ -631,15 +687,16 @@ export function ScanFlow() {
               dish={{
                 source: "photo",
                 thumbUrl,
-                servingSummary: macros.servingSummary,
+                // The portion as eaten, so a Kitchen re-log matches it.
+                servingSummary: servingShown,
                 cuisine: analysis?.cuisine ?? null,
                 isSouthAsian: analysis?.isSouthAsian ?? false,
-                calories: macros.calories,
-                protein: macros.protein,
-                carbs: macros.carbs,
-                fat: macros.fat,
-                fiber: macros.fiber,
-                sugar: macros.sugar,
+                calories: shown.calories,
+                protein: shown.protein,
+                carbs: shown.carbs,
+                fat: shown.fat,
+                fiber: shown.fiber,
+                sugar: shown.sugar,
                 confidence: macros.confidence,
                 prepAnswers:
                   analysis?.questions.map((q) => ({
@@ -678,10 +735,14 @@ function MacroTile({ label, value }: { label: string; value: number }) {
   );
 }
 
-function Spinner() {
+/** `onBrand` for use inside an orange button, where an orange ring vanishes. */
+function Spinner({ onBrand = false }: { onBrand?: boolean }) {
   return (
     <span
-      className="size-5 animate-spin rounded-full border-2 border-orange-600 border-t-transparent"
+      className={cn(
+        "size-5 animate-spin rounded-full border-2 border-t-transparent",
+        onBrand ? "border-white" : "border-orange-600",
+      )}
       aria-hidden="true"
     />
   );

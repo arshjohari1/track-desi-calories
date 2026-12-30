@@ -1,160 +1,175 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { endOfDay, startOfDay } from "~/lib/date";
+import { NextResponse } from "next/server";
+import { env } from "~/env";
+import { endOfDay, isValidTimeZone, startOfDay } from "~/lib/date";
 import { createAdminClient } from "~/lib/supabase/admin";
 import {
   FREE_DAILY_SCANS,
   PREMIUM_FAIR_USE_SCANS_PER_MONTH,
 } from "./constants";
-import { fetchSubscription } from "./subscription";
 
-/** Which AI flow is being metered. Kitchen re-logs / manual entry are neither. */
-export type ScanType = "meal" | "label";
+type ScanResult = { eventId: string } | { response: NextResponse };
 
-export type ScanGate =
-  | {
-      allowed: true;
-      isPremium: boolean;
-      usedToday: number;
-      limit: number | null;
-    }
-  | { allowed: false; reason: "daily_limit"; usedToday: number; limit: number };
+export type ScanUsage = {
+  used: number | null;
+  resetsAt: string | null;
+  timeZone: string;
+};
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+export async function fetchScanUsage(
+  supabase: SupabaseClient,
+  userId: string,
+  timeZone: string,
+): Promise<ScanUsage> {
+  const { data, error: zoneError } = await supabase
+    .from("scan_quota_timezones")
+    .select("time_zone")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (zoneError) {
+    console.error("[scan/quota-timezone]", zoneError);
+    return { used: null, resetsAt: null, timeZone };
+  }
+  const zone = isValidTimeZone(data?.time_zone) ? data.time_zone : timeZone;
+  const now = new Date();
+  const { count, error } = await supabase
+    .from("scan_events")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .gte("created_at", startOfDay(zone, now).toISOString())
+    .lt("created_at", endOfDay(zone, now).toISOString());
 
-/**
- * How many scans the user has recorded today, in their own timezone. Fails open
- * (returns 0) on error: a metering read hiccup shouldn't lock a user out — the
- * cap is a cost control, not a security boundary.
- */
+  if (error) {
+    console.error("[scan/quota-count]", error);
+    return { used: null, resetsAt: null, timeZone: zone };
+  }
+  return {
+    used: count,
+    resetsAt: endOfDay(zone, now).toISOString(),
+    timeZone: zone,
+  };
+}
+
 export async function countScansToday(
   supabase: SupabaseClient,
   userId: string,
   timeZone: string,
-): Promise<number> {
-  if (!userId) return 0;
-  const since = startOfDay(timeZone);
-  const until = endOfDay(timeZone);
-
-  const { count, error } = await supabase
-    .from("scan_events")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId)
-    .gte("created_at", since.toISOString())
-    .lt("created_at", until.toISOString());
-
-  if (error) {
-    console.error("[countScansToday]", error);
-    return 0;
-  }
-  return count ?? 0;
+): Promise<number | null> {
+  return (await fetchScanUsage(supabase, userId, timeZone)).used;
 }
 
-/** Rolling-window scan count, used only for the premium fair-use backstop. */
-async function countScansSince(
-  supabase: SupabaseClient,
-  userId: string,
-  since: Date,
-): Promise<number> {
-  const { count, error } = await supabase
-    .from("scan_events")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId)
-    .gte("created_at", since.toISOString());
-
-  if (error) {
-    console.error("[countScansSince]", error);
-    return 0;
-  }
-  return count ?? 0;
+function imageDigest(image: string): string {
+  return createHash("sha256").update(image).digest("hex");
 }
 
-/**
- * Decide whether a user may start an AI scan right now.
- *
- * Premium users are never blocked by the daily cap — they're only measured
- * against the ~300/30d fair-use backstop, which flags (never blocks) a runaway
- * account. Free users are held to {@link FREE_DAILY_SCANS} per local day.
- */
-export async function gateScan(
-  supabase: SupabaseClient,
+export async function reserveScan(
   userId: string,
+  type: "meal" | "label",
   timeZone: string,
-): Promise<ScanGate> {
-  const { isPremium } = await fetchSubscription(supabase, userId);
+  image: string,
+): Promise<ScanResult> {
+  try {
+    const { data, error } = await createAdminClient()
+      .rpc("reserve_scan", {
+        p_user_id: userId,
+        p_type: type,
+        p_time_zone: timeZone,
+        p_image_digest: type === "meal" ? imageDigest(image) : null,
+        p_challenge: env.CHALLENGE_EDITION === "true",
+        p_free_limit: FREE_DAILY_SCANS,
+        p_fair_use_limit: PREMIUM_FAIR_USE_SCANS_PER_MONTH,
+      })
+      .single<{ event_id: string | null; retry_after_seconds: number }>();
+    if (error || !data) throw error ?? new Error("Missing scan reservation");
+    if (data.event_id) return { eventId: data.event_id };
 
-  if (isPremium) {
-    const monthly = await countScansSince(
-      supabase,
-      userId,
-      new Date(Date.now() - 30 * DAY_MS),
-    );
-    if (monthly >= PREMIUM_FAIR_USE_SCANS_PER_MONTH) {
-      // Soft throttle: flag for review, but let the paying user keep scanning.
-      console.warn(
-        `[fair-use] premium user ${userId} at ${monthly} scans in 30d`,
-      );
+    if (data.retry_after_seconds > 0) {
+      const minutes = Math.ceil(data.retry_after_seconds / 60);
+      return {
+        response: NextResponse.json(
+          {
+            error: `You've scanned a lot this month, so Premium scans are spaced 15 minutes apart. Your next scan is ready in about ${minutes} min.`,
+            code: "fair_use_cooldown",
+            retryAfterSeconds: data.retry_after_seconds,
+          },
+          {
+            status: 429,
+            headers: { "Retry-After": String(data.retry_after_seconds) },
+          },
+        ),
+      };
     }
-    return { allowed: true, isPremium: true, usedToday: 0, limit: null };
-  }
-
-  const usedToday = await countScansToday(supabase, userId, timeZone);
-  if (usedToday >= FREE_DAILY_SCANS) {
     return {
-      allowed: false,
-      reason: "daily_limit",
-      usedToday,
-      limit: FREE_DAILY_SCANS,
+      response: NextResponse.json(
+        {
+          error: `You've used your ${FREE_DAILY_SCANS} free scans for today. They reset at midnight.`,
+          code: "scan_limit",
+          used: FREE_DAILY_SCANS,
+          limit: FREE_DAILY_SCANS,
+        },
+        { status: 402 },
+      ),
+    };
+  } catch (error) {
+    console.error("[scan/reserve]", error);
+    return {
+      response: NextResponse.json(
+        { error: "Scan limits are temporarily unavailable. Please try again." },
+        { status: 503 },
+      ),
     };
   }
-  return {
-    allowed: true,
-    isPremium: false,
-    usedToday,
-    limit: FREE_DAILY_SCANS,
-  };
 }
 
-/**
- * Record a scan against the user's daily count. Called at the analyze/label
- * step (metered once per scan). Returns the event id so a failed AI call can
- * refund it, or null if the write failed (in which case we don't block the
- * scan over a bookkeeping error).
- */
-export async function recordScan(
-  supabase: SupabaseClient,
-  userId: string,
-  type: ScanType,
-): Promise<string | null> {
-  const { data, error } = await supabase
+export async function markAnalysisReady(eventId: string): Promise<void> {
+  const { error } = await createAdminClient()
     .from("scan_events")
-    .insert({ user_id: userId, type })
-    .select("id")
-    .single();
-
-  if (error || !data) {
-    console.error("[recordScan]", error);
-    return null;
-  }
-  return data.id as string;
+    .update({ analysis_ready: true })
+    .eq("id", eventId);
+  if (error) throw error;
 }
 
-/**
- * Undo a recorded scan when the AI call itself fails, so a user is never
- * charged a scan for our error. Uses the service_role client because
- * scan_events has no user-facing DELETE policy (the count is tamper-proof).
- * Best-effort: a failed refund is logged, never thrown.
- */
 export async function refundScan(eventId: string): Promise<void> {
   try {
-    const admin = createAdminClient();
-    const { error } = await admin
+    const { error } = await createAdminClient()
       .from("scan_events")
       .delete()
       .eq("id", eventId);
-    if (error) console.error("[refundScan]", error);
-  } catch (err) {
-    console.error("[refundScan]", err);
+    if (error) console.error("[scan/refund]", error);
+  } catch (error) {
+    console.error("[scan/refund]", error);
+  }
+}
+
+export async function beginEstimate(
+  userId: string,
+  scanId: string,
+  image: string,
+): Promise<number | null> {
+  const { data, error } = await createAdminClient().rpc("begin_scan_estimate", {
+    p_user_id: userId,
+    p_scan_id: scanId,
+    p_image_digest: imageDigest(image),
+  });
+  if (error) throw error;
+  return typeof data === "number" ? data : null;
+}
+
+export async function finishEstimate(
+  scanId: string,
+  attempt: number,
+): Promise<void> {
+  try {
+    const { error } = await createAdminClient()
+      .from("scan_events")
+      .update({ estimate_started_at: null })
+      .eq("id", scanId)
+      .eq("estimate_attempts", attempt);
+    if (error) console.error("[scan/finish-estimate]", error);
+  } catch (error) {
+    console.error("[scan/finish-estimate]", error);
   }
 }

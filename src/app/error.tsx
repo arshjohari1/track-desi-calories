@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
+import { Logo } from "~/components/brand/logo";
 
 /**
  * App-wide error boundary. `reset()` re-renders the failed segment, which is
@@ -21,16 +22,12 @@ export default function AppError({
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-5 px-6 text-center">
-      <Link
-        href="/"
-        className="flex items-center gap-2.5 font-bold tracking-tight"
-      >
-        <span className="text-2xl">🍛</span>
-        <span className="text-lg">TrackDesiCalories</span>
+      <Link href="/" className="flex items-center">
+        <Logo />
       </Link>
 
       <div className="flex flex-col items-center gap-2">
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+        <h1 className="text-4xl font-medium tracking-[-0.035em] sm:text-5xl">
           Something went wrong
         </h1>
         <p className="max-w-sm text-sm text-muted-foreground">

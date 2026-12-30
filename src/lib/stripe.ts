@@ -28,11 +28,6 @@ export function priceIdForPlan(plan: PlanId): string | null {
     : (env.STRIPE_PRICE_ANNUAL ?? null);
 }
 
-/** Whether a Stripe status counts as "premium unlocked". */
-export function isActiveStatus(status: string | null | undefined): boolean {
-  return status === "active" || status === "trialing";
-}
-
 /**
  * The subscription's period end, resilient to Stripe API versions: the Basil
  * API (SDK v18+) moved current_period_end onto subscription items, but older
@@ -48,10 +43,49 @@ export function subscriptionPeriodEnd(sub: Stripe.Subscription): string | null {
   return typeof ts === "number" ? new Date(ts * 1000).toISOString() : null;
 }
 
-/** Infer the plan from the subscription's billing interval. */
+/**
+ * The Premium plan a subscription is on, or null if it isn't Premium.
+ *
+ * Premium is identified by its product (STRIPE_PREMIUM_PRODUCT), and the plan
+ * by the billing interval, so a replaced or grandfathered price still maps to
+ * the right plan — and its cancellation is never ignored. The configured price
+ * ids are accepted as a fallback for environments without the product id.
+ */
 export function planFromSubscription(sub: Stripe.Subscription): PlanId | null {
-  const interval = sub.items?.data?.[0]?.price?.recurring?.interval;
-  if (interval === "year") return "annual";
-  if (interval === "month") return "monthly";
+  return planFromPrice(sub.items?.data?.[0]?.price);
+}
+
+/** The Premium plan a price belongs to, or null. See planFromSubscription. */
+export function planFromPrice(
+  price: Stripe.Price | string | null | undefined,
+): PlanId | null {
+  if (!price || typeof price === "string") return null;
+  const product =
+    typeof price.product === "string" ? price.product : price.product?.id;
+  const premium =
+    (Boolean(env.STRIPE_PREMIUM_PRODUCT) &&
+      product === env.STRIPE_PREMIUM_PRODUCT) ||
+    price.id === priceIdForPlan("monthly") ||
+    price.id === priceIdForPlan("annual");
+  if (!premium) return null;
+  if (price.recurring?.interval === "year") return "annual";
+  if (price.recurring?.interval === "month") return "monthly";
   return null;
+}
+
+export async function stripeCustomerExists(
+  stripe: Stripe,
+  customerId: string,
+): Promise<boolean> {
+  try {
+    return !(await stripe.customers.retrieve(customerId)).deleted;
+  } catch (error) {
+    if (
+      error instanceof Stripe.errors.StripeInvalidRequestError &&
+      error.code === "resource_missing"
+    ) {
+      return false;
+    }
+    throw error;
+  }
 }

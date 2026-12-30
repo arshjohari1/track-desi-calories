@@ -1,9 +1,14 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { KitchenAllowance } from "~/components/billing/plan-usage";
 import { KitchenIcon, UploadIcon } from "~/components/dashboard/icons";
+import { fetchSubscription } from "~/lib/billing/subscription";
 import { fetchKitchenDishes } from "~/lib/kitchen";
 import { createClient } from "~/lib/supabase/server";
 import { KitchenDishCard } from "./kitchen-dish-card";
+
+export const metadata: Metadata = { title: "Kitchen" };
 
 export default async function KitchenPage() {
   const supabase = await createClient();
@@ -12,7 +17,10 @@ export default async function KitchenPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const dishes = await fetchKitchenDishes(supabase, user.id);
+  const [dishes, subscription] = await Promise.all([
+    fetchKitchenDishes(supabase, user.id),
+    fetchSubscription(supabase, user.id),
+  ]);
 
   if (dishes.length === 0) {
     return (
@@ -20,7 +28,10 @@ export default async function KitchenPage() {
         <span className="flex size-14 items-center justify-center rounded-full bg-muted text-muted-foreground">
           <KitchenIcon className="size-7" />
         </span>
-        <h1 className="text-2xl font-bold tracking-tight">Kitchen</h1>
+        <h1 className="text-3xl font-medium tracking-[-0.035em] sm:text-4xl">
+          Kitchen
+        </h1>
+        {!subscription.isPremium && <KitchenAllowance count={0} />}
         <p className="max-w-sm text-sm text-muted-foreground">
           Save the meals you eat again and again. After a scan, tap{" "}
           <span className="font-medium text-foreground">Add to Kitchen</span> —
@@ -41,7 +52,9 @@ export default async function KitchenPage() {
     <div className="mx-auto max-w-4xl">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Kitchen</h1>
+          <h1 className="text-3xl font-medium tracking-[-0.035em] sm:text-4xl">
+            Kitchen
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {dishes.length} saved {dishes.length === 1 ? "dish" : "dishes"} —
             tap one to log it again, no scan needed.
@@ -56,6 +69,12 @@ export default async function KitchenPage() {
         </Link>
       </div>
 
+      {!subscription.isPremium && (
+        <div className="mb-6">
+          <KitchenAllowance count={dishes.length} />
+        </div>
+      )}
+
       {/* The explicit `grid-cols-1` is load-bearing: without it the base
           breakpoint gets an implicit `auto` track sized to min-content, and a
           card's nowrap serving line stretched the column to 514px inside a
@@ -68,8 +87,8 @@ export default async function KitchenPage() {
       </div>
 
       <p className="mt-6 text-center text-xs text-muted-foreground">
-        Each dish stores the macros from the day you scanned it, for the portion
-        shown. Eating a very different amount? Scan it instead.
+        Each dish stores the macros for the portion shown. Ate more or less?
+        Pick a portion before logging, or tap the pencil to edit the dish.
       </p>
     </div>
   );

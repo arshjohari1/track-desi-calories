@@ -30,7 +30,7 @@ export function ThemeToggle() {
 
   useEffect(() => setMounted(true), []);
 
-  const selected = mounted ? (theme ?? "system") : null;
+  const selected = mounted ? (theme ?? "light") : null;
 
   return (
     <fieldset className="flex flex-col gap-2">

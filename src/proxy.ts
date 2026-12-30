@@ -2,7 +2,20 @@ import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
 import { env } from "~/env";
 
+/**
+ * Supabase keeps the session in `sb-<project>-auth-token` cookies (split into
+ * `.0`, `.1`… chunks when large). With none present there is no session to
+ * refresh, so signed-out visitors skip the round trip to Supabase Auth.
+ */
+function hasAuthCookie(request: NextRequest): boolean {
+  return request.cookies
+    .getAll()
+    .some(({ name }) => name.startsWith("sb-") && name.includes("-auth-token"));
+}
+
 export async function proxy(request: NextRequest) {
+  if (!hasAuthCookie(request)) return NextResponse.next({ request });
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(

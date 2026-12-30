@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import type Stripe from "stripe";
 import { env } from "~/env";
+import { openCheckout } from "~/lib/billing/checkout";
 import type { PlanId } from "~/lib/billing/constants";
+import { billingOrigin } from "~/lib/billing/origin";
 import { fetchSubscription } from "~/lib/billing/subscription";
 import { getStripe, priceIdForPlan } from "~/lib/stripe";
 import { createClient } from "~/lib/supabase/server";
@@ -11,6 +12,8 @@ export const runtime = "nodejs";
 /**
  * Start a Stripe Checkout session for a Premium subscription and return its URL
  * for the client to redirect to. Annual is the default (the steered plan).
+ * `openCheckout` guarantees one payable session and at most one subscription
+ * per user (see src/lib/billing/checkout.ts).
  *
  * Until Stripe is configured (secret key + price ids), this returns 503 with a
  * "not_configured" code so the UI can show "launching soon" instead of failing.
@@ -37,14 +40,32 @@ export async function POST(req: Request) {
   let plan: PlanId = "annual";
   try {
     const body = (await req.json()) as { plan?: string };
-    if (body?.plan === "monthly") plan = "monthly";
+    if (
+      body?.plan !== undefined &&
+      body.plan !== "monthly" &&
+      body.plan !== "annual"
+    ) {
+      return NextResponse.json(
+        { error: "Choose the monthly or annual plan." },
+        { status: 400 },
+      );
+    }
+    plan = body?.plan === "monthly" ? "monthly" : "annual";
   } catch {
-    // No/invalid body — fall back to the annual default.
+    return NextResponse.json(
+      { error: "Invalid checkout request." },
+      { status: 400 },
+    );
   }
 
   const stripe = getStripe();
   const priceId = priceIdForPlan(plan);
-  if (!stripe || !priceId) {
+  if (
+    !stripe ||
+    !priceId ||
+    !env.STRIPE_WEBHOOK_SECRET ||
+    !env.SUPABASE_SERVICE_ROLE_KEY
+  ) {
     return NextResponse.json(
       {
         error: "Premium isn't available just yet — check back soon.",
@@ -55,36 +76,60 @@ export async function POST(req: Request) {
   }
 
   const subscription = await fetchSubscription(supabase, user.id);
-  if (subscription.isPremium) {
+  if (
+    subscription.isPremium ||
+    subscription.status === "past_due" ||
+    subscription.status === "unpaid"
+  ) {
     return NextResponse.json(
-      { error: "You're already on Premium.", code: "already_premium" },
+      {
+        error: "Manage your existing subscription in Settings → Billing.",
+        code: "already_premium",
+      },
       { status: 400 },
     );
   }
 
-  const origin = req.headers.get("origin") ?? new URL(req.url).origin;
-
-  const params: Stripe.Checkout.SessionCreateParams = {
-    mode: "subscription",
-    line_items: [{ price: priceId, quantity: 1 }],
-    success_url: `${origin}/dashboard?upgraded=1`,
-    cancel_url: `${origin}/pricing`,
-    client_reference_id: user.id,
-    metadata: { userId: user.id, plan },
-    subscription_data: { metadata: { userId: user.id, plan } },
-    allow_promotion_codes: true,
-  };
-
-  // Reuse the existing Stripe customer if we have one; otherwise seed the email.
-  if (subscription.stripeCustomerId) {
-    params.customer = subscription.stripeCustomerId;
-  } else if (user.email) {
-    params.customer_email = user.email;
-  }
+  const origin = billingOrigin(req);
+  if (!origin)
+    return NextResponse.json(
+      { error: "Please open checkout from this app." },
+      { status: 403 },
+    );
 
   try {
-    const session = await stripe.checkout.sessions.create(params);
-    return NextResponse.json({ url: session.url });
+    const outcome = await openCheckout({
+      stripe,
+      userId: user.id,
+      email: user.email,
+      plan,
+      priceId,
+      origin,
+    });
+    if (outcome.kind === "url") return NextResponse.json({ url: outcome.url });
+    if (outcome.kind === "busy") {
+      return NextResponse.json(
+        {
+          error:
+            "Checkout is already opening in another tab. Wait a moment, then try again.",
+          code: "checkout_in_progress",
+        },
+        { status: 409 },
+      );
+    }
+    if (outcome.kind === "subscribed") {
+      return NextResponse.json(
+        {
+          error: "Manage your existing subscription in Settings → Billing.",
+          code: "already_premium",
+        },
+        { status: 400 },
+      );
+    }
+    return NextResponse.json(
+      { error: "Finish setting up your profile before upgrading." },
+      { status: 400 },
+    );
   } catch (err) {
     console.error("[stripe/checkout]", err);
     return NextResponse.json(

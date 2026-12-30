@@ -20,7 +20,7 @@ export function DashboardTopbar({
   const initial = email.charAt(0).toUpperCase();
 
   return (
-    <header className="sticky top-0 z-40 flex h-18 items-center gap-2 border-b border-border bg-background/95 px-3 backdrop-blur sm:gap-4 sm:px-4 lg:px-8">
+    <header className="sticky top-0 z-40 flex h-18 items-center gap-2 border-b border-border/70 bg-background/70 px-3 backdrop-blur-xl backdrop-saturate-150 sm:gap-4 sm:px-4 lg:px-8">
       {/* Only rendered below `lg`, where the sidebar is hidden. */}
       <DashboardMobileNav isAdmin={isAdmin} />
 
@@ -33,7 +33,7 @@ export function DashboardTopbar({
         <Link
           href="/scan"
           aria-label="Upload a meal photo"
-          className="flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-orange-600 px-3 text-sm font-semibold text-white transition-colors hover:bg-orange-700 sm:h-10 sm:px-4"
+          className="btn-brand flex h-11 shrink-0 items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold sm:h-10 sm:px-5"
         >
           <UploadIcon className="size-4" />
           <span className="hidden sm:inline">Upload Photo</span>
@@ -42,16 +42,19 @@ export function DashboardTopbar({
         {/* Sign out moves into the mobile drawer; the avatar stays as the
             signed-in cue, which is what the space is better spent on. */}
         <div className="flex shrink-0 items-center gap-2 sm:border-l sm:border-border sm:pl-3">
-          <span
-            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-orange-600 text-sm font-semibold text-white"
-            title={email}
+          {/* The avatar opens Account settings. */}
+          <Link
+            href="/settings?tab=account"
+            aria-label={`Account settings for ${email}`}
+            title="Account settings"
+            className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--turmeric)] via-orange-500 to-[var(--chili)] text-sm font-semibold text-white shadow-md ring-2 ring-background ring-offset-2 ring-offset-orange-500/40 transition-transform duration-300 hover:scale-110 hover:ring-offset-orange-500 active:scale-95"
           >
             {initial}
-          </span>
+          </Link>
           <form action={signout} className="hidden lg:block">
             <button
               type="submit"
-              className="rounded-lg border border-border px-3 py-2 text-sm font-medium transition-colors hover:bg-muted"
+              className="rounded-full border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted"
             >
               Sign out
             </button>

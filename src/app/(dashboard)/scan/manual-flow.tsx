@@ -1,9 +1,28 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
-import { CheckIcon, LogsIcon, PlusIcon } from "~/components/dashboard/icons";
+import { PlusIcon } from "~/components/dashboard/icons";
+import { LoggedCard } from "~/components/meals/logged-card";
+import {
+  MealTimeField,
+  mealTimeInFuture,
+} from "~/components/meals/meal-time-field";
+import { withNetworkFallback } from "~/lib/action-client";
+import { caloriesFromMacros, caloriesLookOff } from "~/lib/macro-calories";
+import {
+  MAX_MACRO_GRAMS,
+  MAX_MEAL_CALORIES,
+  withinMealLimits,
+} from "~/lib/meal-limits";
+import {
+  type MealDateBounds,
+  type MealTime,
+  mealTimeToIso,
+} from "~/lib/meal-time";
+import { cn } from "~/lib/utils";
 import { logMeal } from "./actions";
+
+const logMealSafely = withNetworkFallback(logMeal);
 
 type LogState = "idle" | "saving" | "saved";
 
@@ -52,17 +71,50 @@ function limitDecimals(value: string, places = 2): string {
  * of the two zero-cost logging paths (the other is re-logging from the Kitchen),
  * so it never touches the daily scan limit — it makes no AI call.
  */
-export function ManualFlow() {
+export function ManualFlow({
+  bounds,
+  initialMealTime,
+}: {
+  bounds: MealDateBounds;
+  /** Pre-picked day when arriving from a past day on the dashboard. */
+  initialMealTime: MealTime;
+}) {
   const [name, setName] = useState("");
   const [servingSummary, setServingSummary] = useState("");
   const [calories, setCalories] = useState("");
   const [fields, setFields] = useState<Fields>(EMPTY_FIELDS);
   const [logState, setLogState] = useState<LogState>("idle");
   const [error, setError] = useState<string | null>(null);
+  const [mealTime, setMealTime] = useState<MealTime>(initialMealTime);
+  const timeInFuture = mealTimeInFuture(mealTime, bounds.today);
 
   const caloriesNum = toNum(calories);
+  // What the macros imply (4/4/9 kcal per gram; see macro-calories.ts), so
+  // someone who knows the macros but not the calories can still log, and a
+  // typo in either shows up.
+  const fromMacros = caloriesFromMacros({
+    protein: toNum(fields.protein),
+    carbs: toNum(fields.carbs),
+    fat: toNum(fields.fat),
+    fiber: toNum(fields.fiber),
+  });
+  const suggestFromMacros = calories === "" && fromMacros > 0;
+  const looksOff = caloriesLookOff(caloriesNum, fromMacros);
+  const useMacroCalories = () => setCalories(String(fromMacros));
+  const withinLimits = withinMealLimits({
+    calories: caloriesNum,
+    protein: toNum(fields.protein),
+    carbs: toNum(fields.carbs),
+    fat: toNum(fields.fat),
+    fiber: toNum(fields.fiber),
+    sugar: toNum(fields.sugar),
+  });
   const canLog =
-    name.trim().length > 0 && caloriesNum > 0 && logState !== "saving";
+    name.trim().length > 0 &&
+    caloriesNum > 0 &&
+    withinLimits &&
+    !timeInFuture &&
+    logState !== "saving";
 
   const reset = () => {
     setName("");
@@ -71,13 +123,14 @@ export function ManualFlow() {
     setFields(EMPTY_FIELDS);
     setLogState("idle");
     setError(null);
+    // Keep the picked day: adding several meals to yesterday is the common case.
   };
 
   const handleLog = async () => {
     if (!canLog) return;
     setError(null);
     setLogState("saving");
-    const result = await logMeal({
+    const result = await logMealSafely({
       image: null,
       dishName: name.trim().slice(0, 200),
       servingSummary: servingSummary.trim() || null,
@@ -93,6 +146,7 @@ export function ManualFlow() {
       confidence: "high",
       assumptions: [],
       tip: null,
+      eatenAt: mealTimeToIso(mealTime),
     });
     if (result.ok) {
       setLogState("saved");
@@ -104,39 +158,14 @@ export function ManualFlow() {
 
   if (logState === "saved") {
     return (
-      <div className="flex flex-col gap-3 rounded-xl border border-green-600/30 bg-green-600/5 p-5">
-        <div className="flex items-center gap-2 font-semibold text-green-700 dark:text-green-400">
-          <CheckIcon className="size-5" />
-          Logged to your day
-        </div>
-        <p className="text-sm text-muted-foreground">
-          {Math.round(caloriesNum).toLocaleString()} kcal added to today&apos;s
-          total. It&apos;s in your recent meals and logs now.
-        </p>
-        <div className="flex flex-wrap gap-3 pt-1">
-          <Link
-            href="/dashboard"
-            className="rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700"
-          >
-            View dashboard
-          </Link>
-          <Link
-            href="/logs"
-            className="flex items-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted"
-          >
-            <LogsIcon className="size-4" />
-            Open logs
-          </Link>
-          <button
-            type="button"
-            onClick={reset}
-            className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <PlusIcon className="size-4" />
-            Add another
-          </button>
-        </div>
-      </div>
+      <LoggedCard
+        calories={caloriesNum}
+        mealTime={mealTime}
+        bounds={bounds}
+        anotherLabel="Add another"
+        anotherIcon={<PlusIcon className="size-4" />}
+        onAnother={reset}
+      />
     );
   }
 
@@ -251,7 +280,48 @@ export function ManualFlow() {
             ))}
           </div>
         </div>
+
+        {(suggestFromMacros || looksOff) && (
+          <div
+            className={cn(
+              "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-2.5 text-sm",
+              looksOff
+                ? "border-amber-500/40 bg-amber-500/10"
+                : "border-orange-600/30 bg-orange-600/5",
+            )}
+          >
+            <p className="min-w-0 flex-1">
+              {looksOff ? (
+                <>
+                  These macros add up to about{" "}
+                  <span className="font-semibold">
+                    {fromMacros.toLocaleString()} kcal
+                  </span>
+                  , not {Math.round(caloriesNum).toLocaleString()}. Double-check
+                  for a typo.
+                </>
+              ) : (
+                <>
+                  These macros add up to about{" "}
+                  <span className="font-semibold">
+                    {fromMacros.toLocaleString()} kcal
+                  </span>
+                  .
+                </>
+              )}
+            </p>
+            <button
+              type="button"
+              onClick={useMacroCalories}
+              className="rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-muted"
+            >
+              Use {fromMacros.toLocaleString()} kcal
+            </button>
+          </div>
+        )}
       </div>
+
+      <MealTimeField value={mealTime} onChange={setMealTime} bounds={bounds} />
 
       <div className="flex flex-wrap items-center gap-3">
         <button
@@ -276,8 +346,21 @@ export function ManualFlow() {
           )}
         </button>
         {!canLog && logState !== "saving" && (
-          <span className="text-xs text-muted-foreground">
-            Add a name and calories to log.
+          <span
+            className={cn(
+              "text-xs",
+              withinLimits && !timeInFuture
+                ? "text-muted-foreground"
+                : "font-medium text-red-600 dark:text-red-400",
+            )}
+          >
+            {timeInFuture
+              ? "Pick a time that's already happened."
+              : !withinLimits
+                ? `One entry can hold up to ${MAX_MEAL_CALORIES.toLocaleString("en-US")} kcal and ${MAX_MACRO_GRAMS.toLocaleString("en-US")} g of each macro. Check for a typo.`
+                : suggestFromMacros
+                  ? "Add calories, or use the estimate from your macros."
+                  : "Add a name and calories to log."}
           </span>
         )}
       </div>

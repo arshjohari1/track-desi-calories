@@ -1,11 +1,19 @@
 import Link from "next/link";
 import { signout } from "~/app/auth/actions";
+import { Logo } from "~/components/brand/logo";
 import {
   MarketingMenu,
   MarketingSectionLinks,
 } from "~/components/marketing-menu";
+import { RollingText } from "~/components/motion/rolling-text";
+import { NavShell } from "~/components/nav-shell";
+import { ThemeSwitch } from "~/components/theme-switch";
+import { PillLink } from "~/components/ui/pill-link";
 import { env } from "~/env";
 import { createClient } from "~/lib/supabase/server";
+
+export const NAV_LINK =
+  "group/roll text-sm text-muted-foreground transition-colors hover:text-foreground";
 
 export async function Navbar() {
   const supabase = await createClient();
@@ -14,86 +22,64 @@ export async function Navbar() {
   } = await supabase.auth.getUser();
 
   const isAdmin = user?.app_metadata?.role === "admin";
+  const pricingLabel =
+    env.CHALLENGE_EDITION === "true" ? "Free access" : "Pricing";
 
   return (
-    <nav className="sticky top-0 z-50 border-b border-border bg-background">
+    <NavShell>
       {/* Flex below `md` so the wordmark can take the width it needs; the
           three-column grid returns at `md`, where it's needed to optically
           centre the section links. A fixed 3-col grid at phone widths gave the
           logo a third of ~320px and pushed the auth buttons off-screen. */}
-      <div className="flex h-18 items-center justify-between gap-2 px-4 md:grid md:grid-cols-3 md:px-6 lg:px-16">
-        <Link
-          href="/"
-          className="flex min-w-0 items-center gap-2 font-bold tracking-tight sm:gap-2.5"
-        >
-          <span className="shrink-0 text-xl sm:text-2xl">🍛</span>
-          <span className="truncate text-base sm:text-lg lg:text-xl">
-            TrackDesiCalories
-          </span>
+      <div className="flex h-18 items-center justify-between gap-2 px-4 md:grid md:grid-cols-[1fr_auto_1fr] md:px-6 lg:px-12">
+        <Link href="/" aria-label="TrackDesiCalories, home" className="min-w-0">
+          <Logo />
         </Link>
 
-        {/* Nav links — perfectly centered */}
-        <div className="hidden items-center justify-center gap-8 md:flex">
+        {/* Nav links — centred in a soft capsule */}
+        <div className="glass hidden items-center justify-center gap-7 rounded-full px-6 py-2.5 md:flex">
           <MarketingSectionLinks />
-          <Link
-            href="/pricing"
-            className="text-sm text-muted-foreground decoration-orange-600 underline-offset-4 transition-colors hover:text-foreground hover:underline"
-          >
-            {env.CHALLENGE_EDITION === "true" ? "Free access" : "Pricing"}
+          <Link href="/pricing" className={NAV_LINK}>
+            <RollingText>{pricingLabel}</RollingText>
           </Link>
         </div>
 
         {/* Right — auth buttons on md+, drawer below */}
-        <div className="hidden items-center justify-end gap-4 md:flex">
+        <div className="hidden items-center justify-end gap-3 md:flex">
+          <ThemeSwitch />
           {user ? (
             <>
-              <Link
-                href="/dashboard"
-                className="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-orange-700"
-              >
-                Dashboard
-              </Link>
               {isAdmin && (
-                <Link
-                  href="/admin"
-                  className="rounded-lg border border-border px-4 py-2 text-sm font-semibold transition-colors hover:bg-muted"
-                >
-                  Admin
+                <Link href="/admin" className={NAV_LINK}>
+                  <RollingText>Admin</RollingText>
                 </Link>
               )}
               <form action={signout}>
-                <button
-                  type="submit"
-                  className="rounded-lg border border-border px-4 py-2 text-sm font-semibold transition-colors hover:bg-muted"
-                >
-                  Sign out
+                <button type="submit" className={`${NAV_LINK} px-2`}>
+                  <RollingText>Sign out</RollingText>
                 </button>
               </form>
+              <PillLink href="/dashboard">Dashboard</PillLink>
             </>
           ) : (
             <>
-              <Link
-                href="/login"
-                className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-              >
-                Log in
+              <Link href="/login" className={`${NAV_LINK} px-2`}>
+                <RollingText>Log in</RollingText>
               </Link>
-              <Link
-                href="/signup"
-                className="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-orange-700"
-              >
-                Get started
-              </Link>
+              <PillLink href="/signup">Get started</PillLink>
             </>
           )}
         </div>
 
-        <MarketingMenu
-          isSignedIn={Boolean(user)}
-          isAdmin={isAdmin}
-          isChallengeEdition={env.CHALLENGE_EDITION === "true"}
-        />
+        <div className="flex items-center gap-2 md:hidden">
+          <ThemeSwitch />
+          <MarketingMenu
+            isSignedIn={Boolean(user)}
+            isAdmin={isAdmin}
+            isChallengeEdition={env.CHALLENGE_EDITION === "true"}
+          />
+        </div>
       </div>
-    </nav>
+    </NavShell>
   );
 }

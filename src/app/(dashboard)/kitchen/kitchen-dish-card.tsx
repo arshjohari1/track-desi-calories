@@ -1,14 +1,16 @@
 import { SpiceIcon } from "~/components/dashboard/icons";
 import type { KitchenDish } from "~/lib/kitchen";
+import { withOccurrenceKeys } from "~/lib/utils";
 import { DeleteDishButton } from "./delete-dish-button";
-import { LogDishButton } from "./log-dish-button";
+import { EditDishButton } from "./edit-dish-button";
+import { KitchenLogControls } from "./kitchen-log-controls";
 
 /**
- * One saved dish: the snapshot as it was scanned, plus a one-tap re-log.
+ * One saved dish: the snapshot as it was scanned, a portion picker and a
+ * one-tap re-log, plus edit (rename, fix numbers) and remove.
  *
- * Both kinds of context are read-only — they explain *why* these numbers are
- * what they are, they aren't controls. Changing one would mean re-estimating,
- * which is what "Scan instead" is for.
+ * The prep answers and assumptions below are read-only: they explain *why*
+ * these numbers are what they are. The pencil edits the numbers themselves.
  *
  * They render differently because they read differently. Prep answers are short
  * fragments ("Ghee", "2 rotis") that scan well as chips. Assumptions — all a
@@ -57,7 +59,22 @@ export function KitchenDishCard({ dish }: { dish: KitchenDish }) {
           </p>
         </div>
 
-        <DeleteDishButton dishId={dish.id} name={dish.name} />
+        <div className="flex shrink-0 items-start">
+          <EditDishButton
+            dish={{
+              id: dish.id,
+              name: dish.name,
+              servingSummary: dish.servingSummary,
+              calories: dish.calories,
+              protein: dish.protein,
+              carbs: dish.carbs,
+              fat: dish.fat,
+              fiber: dish.fiber,
+              sugar: dish.sugar,
+            }}
+          />
+          <DeleteDishButton dishId={dish.id} name={dish.name} />
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
@@ -70,35 +87,43 @@ export function KitchenDishCard({ dish }: { dish: KitchenDish }) {
 
       {prepAnswers.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
-          {prepAnswers.slice(0, 4).map((answer) => (
-            <span
-              key={answer.question}
-              title={`${answer.question} — ${answer.answer}`}
-              className="max-w-full truncate rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-            >
-              {answer.answer}
-            </span>
-          ))}
+          {withOccurrenceKeys(prepAnswers.slice(0, 4), (a) => a.question).map(
+            ({ key, item: answer }) => (
+              <span
+                key={key}
+                title={`${answer.question} — ${answer.answer}`}
+                className="max-w-full truncate rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+              >
+                {answer.answer}
+              </span>
+            ),
+          )}
         </div>
       )}
 
       {assumptions.length > 0 && (
         <ul className="flex flex-col gap-1">
-          {assumptions.slice(0, 2).map((assumption) => (
-            <li
-              key={assumption}
-              title={assumption}
-              className="flex gap-1.5 text-xs text-muted-foreground"
-            >
-              <span className="mt-1.5 size-1 shrink-0 rounded-full bg-orange-600" />
-              <span className="line-clamp-2">{assumption}</span>
-            </li>
-          ))}
+          {withOccurrenceKeys(assumptions.slice(0, 2), (a) => a).map(
+            ({ key, item: assumption }) => (
+              <li
+                key={key}
+                title={assumption}
+                className="flex gap-1.5 text-xs text-muted-foreground"
+              >
+                <span className="mt-1.5 size-1 shrink-0 rounded-full bg-orange-600" />
+                <span className="line-clamp-2">{assumption}</span>
+              </li>
+            ),
+          )}
         </ul>
       )}
 
       <div className="mt-auto pt-1">
-        <LogDishButton dishId={dish.id} servingSummary={dish.servingSummary} />
+        <KitchenLogControls
+          dishId={dish.id}
+          servingSummary={dish.servingSummary}
+          calories={dish.calories}
+        />
       </div>
 
       {dish.timesLogged > 0 && (

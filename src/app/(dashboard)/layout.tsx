@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation";
+import { GraceBanner } from "~/components/billing/grace-banner";
 import { DashboardSidebar } from "~/components/dashboard/sidebar";
 import { TimezoneSync } from "~/components/dashboard/timezone-sync";
 import { DashboardTopbar } from "~/components/dashboard/topbar";
 import { FREE_HISTORY_DAYS } from "~/lib/billing/constants";
 import { fetchSubscription } from "~/lib/billing/subscription";
-import { startOfDay } from "~/lib/date";
+import { recentHistoryStart } from "~/lib/date";
 import { fetchMealDaySummaries } from "~/lib/meals";
 import { createClient } from "~/lib/supabase/server";
 import { getUserTimeZone } from "~/lib/timezone";
@@ -37,25 +38,29 @@ export default async function DashboardLayout({
 
   // Read premium separately (fails safe to free) so onboarding detection never
   // depends on the billing columns existing.
-  const { isPremium } = await fetchSubscription(supabase, user.id);
+  const { isPremium, graceUntil } = await fetchSubscription(supabase, user.id);
   const timeZone = await getUserTimeZone();
   // Free users' day-picker only reaches back the recent window; premium is full.
   const since = isPremium
     ? undefined
-    : startOfDay(
-        timeZone,
-        new Date(Date.now() - FREE_HISTORY_DAYS * 24 * 60 * 60 * 1000),
-      );
+    : recentHistoryStart(timeZone, FREE_HISTORY_DAYS);
   const days = await fetchMealDaySummaries(supabase, user.id, timeZone, {
     since,
   });
 
   return (
-    // The light shell is a faint grey wash so white cards lift off it. In dark
-    // mode that wash lands *between* the page and the card and flattens both, so
-    // the shell drops to the base background and lets the cards be the raised
-    // surface.
-    <div className="flex min-h-screen bg-muted/30 dark:bg-background">
+    // The shell is the plain page background; cards (the `surface` utility)
+    // carry their own border, highlight and shadow to lift off it.
+    <div className="relative isolate flex min-h-screen bg-background">
+      {/* Soft stage lighting behind the whole app: a saffron bloom top-right
+          and a faint dot grid, both fixed so they stay put while scrolling. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
+      >
+        <div className="absolute -top-64 -right-48 size-[46rem] rounded-full bg-[radial-gradient(circle,var(--glow),transparent_62%)] opacity-70" />
+        <div className="absolute inset-0 bg-[radial-gradient(color-mix(in_oklch,var(--foreground)_7%,transparent)_1px,transparent_1px)] bg-[size:22px_22px] [mask-image:linear-gradient(to_bottom,black,transparent_70%)]" />
+      </div>
       <TimezoneSync serverTimeZone={timeZone} />
       <DashboardSidebar
         isAdmin={user.app_metadata?.role === "admin"}
@@ -68,7 +73,12 @@ export default async function DashboardLayout({
           timeZone={timeZone}
           isAdmin={user.app_metadata?.role === "admin"}
         />
-        <main className="flex-1 px-4 py-6 lg:px-8">{children}</main>
+        {graceUntil && (
+          <GraceBanner graceUntil={graceUntil} timeZone={timeZone} />
+        )}
+        <main className="page-enter flex-1 px-4 py-6 lg:px-8 lg:py-8">
+          {children}
+        </main>
       </div>
     </div>
   );
