@@ -22,9 +22,8 @@ export async function POST(req: Request) {
   if (env.CHALLENGE_EDITION === "true") {
     return NextResponse.json(
       {
-        error:
-          "All features are free in the Challenge edition. No payment is needed.",
-        code: "challenge_edition",
+        error: "Paid plans aren't available yet. No payment is needed.",
+        code: "billing_off",
       },
       { status: 403 },
     );

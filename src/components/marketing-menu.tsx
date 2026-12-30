@@ -53,11 +53,11 @@ type Item = { href: string; label: string; anchor?: boolean };
 export function MarketingMenu({
   isSignedIn,
   isAdmin,
-  isChallengeEdition,
+  isFreeLaunch,
 }: {
   isSignedIn: boolean;
   isAdmin: boolean;
-  isChallengeEdition: boolean;
+  isFreeLaunch: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(false);
@@ -90,7 +90,7 @@ export function MarketingMenu({
           { href: "#features", label: "Features", anchor: true },
         ]
       : [{ href: "/", label: "Home" }]),
-    { href: "/pricing", label: isChallengeEdition ? "Free access" : "Pricing" },
+    { href: "/pricing", label: isFreeLaunch ? "Free access" : "Pricing" },
     ...(isSignedIn
       ? [
           { href: "/dashboard", label: "Dashboard" },

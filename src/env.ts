@@ -8,7 +8,9 @@ export const env = createEnv({
       .default("development"),
     AI_GATEWAY_API_KEY: z.string().min(1),
     SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
-    // This submission ships with full access. Set false to restore paid plans.
+    // "true" = free launch: billing is off, every feature is open, and AI scans
+    // are capped at FREE_DAILY_SCANS. Set false to turn on Free/Premium plans.
+    // (Named for the Congressional App Challenge build it was added for.)
     CHALLENGE_EDITION: z.enum(["true", "false"]).default("true"),
     // Stripe billing. All optional so the app runs before billing is wired up —
     // the checkout/webhook routes report "not configured" until these are set.

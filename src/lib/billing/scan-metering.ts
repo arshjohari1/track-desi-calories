@@ -3,7 +3,6 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { env } from "~/env";
 import { endOfDay, isValidTimeZone, startOfDay } from "~/lib/date";
 import { createAdminClient } from "~/lib/supabase/admin";
 import {
@@ -78,7 +77,8 @@ export async function reserveScan(
         p_type: type,
         p_time_zone: timeZone,
         p_image_digest: type === "meal" ? imageDigest(image) : null,
-        p_challenge: env.CHALLENGE_EDITION === "true",
+        // Never bypass the quota, including while billing is off.
+        p_challenge: false,
         p_free_limit: FREE_DAILY_SCANS,
         p_fair_use_limit: PREMIUM_FAIR_USE_SCANS_PER_MONTH,
       })

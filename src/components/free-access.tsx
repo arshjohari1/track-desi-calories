@@ -2,15 +2,17 @@ import { CheckIcon } from "~/components/dashboard/icons";
 import { Reveal } from "~/components/motion/reveal";
 import { SplitText } from "~/components/motion/split-text";
 import { PillLink } from "~/components/ui/pill-link";
+import { FREE_DAILY_SCANS } from "~/lib/billing/constants";
 
 const features = [
-  "Unlimited AI meal and nutrition-label scans",
+  `${FREE_DAILY_SCANS} AI scans a day, for meal photos or nutrition labels`,
   "Cooking and portion questions tailored to your meal",
-  "Unlimited saved Kitchen dishes and quick re-logging",
+  "Unlimited manual entry, saved Kitchen dishes, and re-logging",
   "Full meal history, 30-day trends, and CSV export",
 ];
 
-export function ChallengeAccess() {
+/** Shown instead of plans and prices while billing is off. */
+export function FreeAccess() {
   return (
     <section id="pricing" className="relative px-4 py-24 sm:px-6 sm:py-32">
       <div className="relative mx-auto max-w-5xl">
@@ -25,7 +27,7 @@ export function ChallengeAccess() {
           />
           <p className="eyebrow flex items-center gap-2 !text-orange-700 dark:!text-orange-400">
             <span className="size-1.5 rounded-full bg-orange-500" />
-            Congressional App Challenge edition
+            Free access
           </p>
           <SplitText
             as="h2"
@@ -33,13 +35,13 @@ export function ChallengeAccess() {
           >
             Every feature.{" "}
             <span className="font-display text-orange-600 dark:text-orange-400">
-              Free to explore.
+              Free to use.
             </span>
           </SplitText>
           <p className="mt-5 max-w-2xl text-lg text-muted-foreground">
-            Explore the full app during judging, with no daily scan limit and no
-            payment details needed. Create your own account to keep your meals
-            private.
+            Get {FREE_DAILY_SCANS} AI scans every day, plus everything else in
+            the app. No payment details needed. Create your own account to keep
+            your meals private.
           </p>
           <Reveal as="ul" className="mt-9 grid gap-4 sm:grid-cols-2">
             {features.map((feature) => (
@@ -57,7 +59,7 @@ export function ChallengeAccess() {
           </Reveal>
           <div className="mt-10 flex flex-wrap items-center gap-5">
             <PillLink href="/dashboard" size="lg">
-              Explore the app
+              Start tracking
             </PillLink>
             <p className="text-xs text-muted-foreground">
               For adults 18 and older. Photo-based nutrition values are

@@ -4,15 +4,18 @@ import { KitchenIcon, PlusIcon, ScanIcon } from "~/components/dashboard/icons";
 /**
  * Shown in the scan flows when a free user has spent their daily AI scans.
  * It doesn't dead-end them: the two zero-cost logging paths (Kitchen re-logs,
- * manual entry) are right here, alongside the upgrade CTA.
+ * manual entry) are right here, alongside the upgrade CTA when there is one.
  */
 export function ScanLimitCard({
   message,
   needsPayment = false,
+  canUpgrade = true,
 }: {
   message: string;
   /** A renewal failed: the fix is updating payment, not upgrading. */
   needsPayment?: boolean;
+  /** False while billing is off: there is no plan to offer. */
+  canUpgrade?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-4 rounded-xl border border-orange-600/30 bg-orange-600/5 p-5 sm:p-6">
@@ -31,12 +34,14 @@ export function ScanLimitCard({
       </div>
 
       <div className="flex flex-wrap gap-3">
-        <Link
-          href={needsPayment ? "/settings?tab=billing" : "/pricing"}
-          className="flex items-center gap-2 rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700"
-        >
-          {needsPayment ? "Update payment" : "Go Premium — unlimited scans"}
-        </Link>
+        {canUpgrade && (
+          <Link
+            href={needsPayment ? "/settings?tab=billing" : "/pricing"}
+            className="flex items-center gap-2 rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700"
+          >
+            {needsPayment ? "Update payment" : "Go Premium — unlimited scans"}
+          </Link>
+        )}
         <Link
           href="/kitchen"
           className="flex items-center gap-2 rounded-lg border border-border px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted"

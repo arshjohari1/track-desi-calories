@@ -60,7 +60,7 @@ export async function GET(req: Request) {
       subscription = await fetchSubscription(supabase, user.id);
     }
     const state =
-      paid && subscription.isPremium && !subscription.isChallengeEdition
+      paid && subscription.isPremium && !subscription.isFreeLaunch
         ? "active"
         : session.status === "expired"
           ? "expired"

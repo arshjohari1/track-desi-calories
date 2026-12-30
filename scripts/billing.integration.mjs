@@ -405,9 +405,9 @@ try {
     "PASS Free history: logs, tampered dashboard dates, date picker, Trends, and export respect access limits",
   );
 
-  for (const edition of ["premium", "challenge"]) {
+  for (const edition of ["premium", "free launch"]) {
     await premium(id, edition === "premium");
-    env.CHALLENGE_EDITION = edition === "challenge" ? "true" : "false";
+    env.CHALLENGE_EDITION = edition === "free launch" ? "true" : "false";
     assert.equal(
       (await subscription.fetchSubscription(primary, id)).isPremium,
       true,
@@ -430,23 +430,30 @@ try {
         }),
       ).includes("redirect:/logs"),
     );
-    if (edition === "challenge") {
-      for (let i = 0; i < 5; i++)
-        assert.ok(
-          (await scans.reserveScan(id, "meal", timeZone, "photo")).eventId,
-        );
+    if (edition === "free launch") {
+      check(await admin.from("scan_events").delete().eq("user_id", id));
+      const attempts = await Promise.all(
+        Array.from({ length: 6 }, (_, i) =>
+          scans.reserveScan(id, i % 2 ? "label" : "meal", timeZone, "photo"),
+        ),
+      );
+      assert.equal(attempts.filter((x) => x.eventId).length, 2);
+      assert.equal(
+        attempts.filter((x) => x.response?.status === 402).length,
+        4,
+      );
       assert.equal(
         (
           await kitchen.saveDishToKitchen({
             ...dish,
-            name: "Challenge extra dish",
+            name: "Free launch extra dish",
           })
         ).ok,
         true,
       );
     }
     console.log(
-      `PASS ${edition}: full history, Trends and CSV; ${edition === "challenge" ? "scan/Kitchen limits bypassed" : "paid access unlocked"}`,
+      `PASS ${edition}: full history, Trends and CSV; ${edition === "free launch" ? "unlimited Kitchen, two scans a day" : "paid access unlocked"}`,
     );
   }
 

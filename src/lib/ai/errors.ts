@@ -1,3 +1,5 @@
+import { NoObjectGeneratedError } from "ai";
+
 /**
  * Turns an AI SDK / AI Gateway error into a user-facing message + HTTP status.
  *
@@ -86,4 +88,13 @@ export function describeAiError(err: unknown): {
     message: USER_MESSAGE,
     reason: `Unrecognised AI failure${statusCode ? ` (status ${statusCode})` : ""}. See the logged error above.`,
   };
+}
+
+/**
+ * True when the model ran (and its tokens were paid for) but its reply was
+ * unusable. Those scans still count: refunding them would let a crafted image
+ * trigger paid calls without ever using up the daily allowance.
+ */
+export function aiCallWasCharged(err: unknown): boolean {
+  return NoObjectGeneratedError.isInstance(err);
 }

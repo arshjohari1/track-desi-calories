@@ -87,7 +87,7 @@ export default async function SettingsPage({
         recommended: calculateDailyCalorieTarget(values),
       }}
       billing={{
-        isChallengeEdition: subscription.isChallengeEdition,
+        isFreeLaunch: subscription.isFreeLaunch,
         isPremium: subscription.isPremium,
         inGracePeriod: subscription.inGracePeriod,
         graceUntil: subscription.graceUntil,

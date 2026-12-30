@@ -176,7 +176,7 @@ try {
   );
 
   const meter = loadSource("src/lib/billing/scan-metering.ts");
-  for (let i = 0; i < 3; i++)
+  for (let i = 0; i < 2; i++)
     assert.ok(
       (
         await meter.reserveScan(
@@ -188,12 +188,21 @@ try {
       ).eventId,
     );
   assert.equal(
+    (
+      await meter.reserveScan(
+        userId,
+        "meal",
+        "America/Los_Angeles",
+        "test photo",
+      )
+    ).response.status,
+    402,
+  );
+  assert.equal(
     await meter.countScansToday(primary, userId, "America/Los_Angeles"),
-    3,
+    2,
   );
-  console.log(
-    "PASS scan metering: three recorded scans do not block Challenge access",
-  );
+  console.log("PASS scan metering: a third scan in one day is refused");
 
   const exported = await loadSource("src/app/api/export/meals/route.ts").GET();
   assert.equal(exported.status, 200);

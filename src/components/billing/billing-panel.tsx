@@ -13,21 +13,25 @@ import {
 import { ManageBillingButton } from "./upgrade-button";
 
 export function BillingPanel({ billing }: { billing: BillingInfo }) {
-  if (billing.isChallengeEdition)
+  if (billing.isFreeLaunch)
     return (
-      <section className="rounded-2xl border border-border bg-card p-6">
-        <h2 className="text-xl font-semibold tracking-tight">
-          Challenge edition
-        </h2>
-        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          All features are free during Congressional App Challenge judging. No
-          subscription or payment details needed.
-        </p>
-        <p className="mt-4 text-sm leading-relaxed">
-          Unlimited meal and label scans, saved Kitchen dishes, full meal
-          history, trends, and CSV export are included.
-        </p>
-      </section>
+      <div className="space-y-5">
+        <section className="rounded-2xl border border-border bg-card p-6">
+          <h2 className="text-xl font-semibold tracking-tight">Free access</h2>
+          <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+            Every feature is free to use. No subscription or payment details
+            needed.
+          </p>
+          <p className="mt-4 text-sm leading-relaxed">
+            You get {FREE_DAILY_SCANS} AI scans a day, plus unlimited manual
+            entry and saved Kitchen dishes, full meal history, trends, and CSV
+            export.
+          </p>
+        </section>
+        {billing.scanUsage && (
+          <ScanAllowance usage={billing.scanUsage} canUpgrade={false} />
+        )}
+      </div>
     );
   const needsPayment =
     billing.status === "past_due" || billing.status === "unpaid";

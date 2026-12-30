@@ -24,8 +24,8 @@ Next.js 16 App Router, React 19, TypeScript, Tailwind CSS 4, Supabase Auth/Postg
 
 ## Local development
 
-**Keep the submitted Challenge edition online throughout judging. Commercial
-development and review stay local until deployment is explicitly authorized.**
+**The live site runs the free launch described below. Commercial development and
+review stay local until billing is ready to deploy.**
 
 ### Isolated commercial development
 
@@ -69,7 +69,7 @@ pnpm test:stripe        # running localhost server + Stripe test API required
 The billing checks exercise concurrent scan and Kitchen limits, refund/estimate
 handling, Premium cooldowns, protected billing columns, account isolation, manual
 entry/re-logs after downgrade, history restrictions, Trends/CSV gates, and the
-Challenge bypass.
+free launch scan cap.
 
 `pnpm test:stripe` verifies the configured prices, creates and expires real
 Managed Payments test Checkout sessions, opens Billing Portal sessions, and
@@ -91,7 +91,7 @@ to stop only this backend while preserving its data. Run `pnpm commercial:setup`
 again to resume or apply new local migrations. Never use `--linked`, `--all`,
 `--no-backup`, deployment commands, or a hosted database URL for this workflow.
 
-### Original Challenge development
+### Development against the hosted project
 
 Use Node.js 24 and the pnpm version in `package.json`.
 
@@ -107,17 +107,17 @@ pnpm dev
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public Supabase anon key; data access is constrained by RLS |
 | `AI_GATEWAY_API_KEY` | Server-only Vercel AI Gateway key with available credit |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only key required for scan and Kitchen writes, Stripe webhooks, and the admin page |
-| `CHALLENGE_EDITION` | Defaults to `true`: all signed-in users receive full access |
+| `CHALLENGE_EDITION` | Defaults to `true`, the free launch: billing off, every feature open, 2 AI scans a day. `false` turns on Free/Premium plans |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Optional Stripe billing configuration |
 | `STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_ANNUAL` | Optional recurring Stripe price IDs |
 
 Never commit `.env.local`, expose the service-role key to the browser, or use `SKIP_ENV_VALIDATION` in production.
 
-## Congressional App Challenge edition
+## Free launch (billing off)
 
-The submission defaults to Challenge edition. It grants unlimited scans, saved dishes, full history, trends, and export to authenticated users, replaces purchase prompts, and refuses new checkout sessions. Authentication, onboarding, RLS, and admin authorization remain enforced. Usage records are still collected. No subscription rows are modified to grant this access.
+`CHALLENGE_EDITION=true` (the default, named for the original Congressional App Challenge build) runs the app without paid plans. Signed-in users get unlimited saved dishes, full history, trends, and export, purchase prompts are hidden, and new checkout sessions are refused. AI scans are still limited to `FREE_DAILY_SCANS` a day per account, enforced in Postgres. A scan is refunded only if the AI call failed before it was charged. Authentication, onboarding, RLS, and admin authorization remain enforced. No subscription rows are modified to grant this access.
 
-Keep this edition available throughout judging. To restore normal free/paid tiers later, set `CHALLENGE_EDITION=false` and redeploy; configure and test Stripe before accepting payments. Signed Stripe webhooks remain enabled; existing paid subscriptions are not canceled by enabling Challenge edition.
+To turn on the Free and Premium plans later, set `CHALLENGE_EDITION=false` and redeploy; configure and test Stripe before accepting payments. Signed Stripe webhooks remain enabled; existing paid subscriptions are not canceled by the free launch.
 
 ### Billing rollout
 
@@ -147,12 +147,12 @@ For an opt-in integration check against the configured database, run `node --env
 ## Deployment to Vercel
 
 1. Import this repository as a Next.js project. Use Node 24, pnpm, `pnpm build`, and the default output directory. `vercel.json` disables automatic GitHub deployments; use an explicit deployment or intentionally change that setting.
-2. Add required environment variables to Production. Set `CHALLENGE_EDITION=true` explicitly. Stripe variables are unnecessary for the Challenge edition.
+2. Add required environment variables to Production. Set `CHALLENGE_EDITION=true` explicitly. Stripe variables are unnecessary for the free launch.
 3. Verify remote migration status with the Supabase CLI. Preview unapplied changes with `supabase db push --dry-run` before applying them; never reset the hosted database. See `.claude/rules/supabase.md`.
 4. Deploy, then set Supabase Auth's Site URL to the stable public HTTPS URL. Add that site's `/auth/callback` to allowed redirect URLs. Verify Google is enabled and its OAuth configuration points to the Supabase callback.
 5. Verify email signup behavior. If confirmations are enabled, verify email delivery and the production confirmation destination. The app explains when confirmation is required.
-6. Ensure deployment protection allows judges access without a Vercel login. Check AI Gateway credit, successful scans, and function logs.
-7. Test the public URL with a fresh account: onboarding, three or more scans, label reading, manual entry, save/re-log/delete, history, trends, export, settings, signout, and persistence after refresh. Verify cross-account isolation and admin authorization.
+6. Ensure deployment protection allows public access without a Vercel login. Check AI Gateway credit, successful scans, and function logs.
+7. Test the public URL with a fresh account: onboarding, two scans, a refused third scan, label reading, manual entry, save/re-log/delete, history, trends, export, settings, signout, and persistence after refresh. Verify cross-account isolation and admin authorization.
 
 ## Submission materials
 

@@ -59,11 +59,14 @@ function isOtherOption(opt: string): boolean {
 
 export function ScanFlow({
   needsPayment = false,
+  canUpgrade = true,
   bounds,
   initialMealTime,
 }: {
   /** A renewal failed: point the scan-limit card at billing. */
   needsPayment?: boolean;
+  /** False while billing is off: there is no plan to offer. */
+  canUpgrade?: boolean;
   bounds: MealDateBounds;
   /** Pre-picked day when arriving from a past day on the dashboard. */
   initialMealTime: MealTime;
@@ -264,7 +267,11 @@ export function ScanFlow({
       )}
 
       {limitMessage && (
-        <ScanLimitCard message={limitMessage} needsPayment={needsPayment} />
+        <ScanLimitCard
+          message={limitMessage}
+          needsPayment={needsPayment}
+          canUpgrade={canUpgrade}
+        />
       )}
 
       {cooldownUntil !== null && (

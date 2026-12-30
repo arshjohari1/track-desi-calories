@@ -155,6 +155,8 @@ export default async function DashboardPage({
   const subscription = await fetchSubscription(supabase, userId);
   const today = startOfDay(timeZone);
   const selectedDay = parseDateParam(date, timeZone) ?? today;
+  // While billing is off every feature is open, but nobody is on Premium.
+  const showsPremium = subscription.isPremium && !subscription.isFreeLaunch;
   const historyStart = subscription.isPremium
     ? undefined
     : recentHistoryStart(timeZone, FREE_HISTORY_DAYS);
@@ -270,7 +272,7 @@ export default async function DashboardPage({
         <span
           className={cn(
             "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold",
-            subscription.isPremium
+            showsPremium
               ? "bg-orange-600/10 text-orange-700 dark:text-orange-400"
               : "border border-border text-muted-foreground",
           )}
@@ -278,22 +280,16 @@ export default async function DashboardPage({
           <span
             className={cn(
               "size-1.5 rounded-full",
-              subscription.isPremium ? "bg-orange-600" : "bg-muted-foreground",
+              showsPremium ? "bg-orange-600" : "bg-muted-foreground",
             )}
           />
-          {subscription.isChallengeEdition
-            ? "Challenge edition · Full access"
-            : subscription.isPremium
-              ? "Premium plan"
-              : "Free plan"}
+          {showsPremium ? "Premium plan" : "Free plan"}
         </span>
       </div>
 
-      {checkout === "success" &&
-        sessionId &&
-        !subscription.isChallengeEdition && (
-          <CheckoutReturn sessionId={sessionId} />
-        )}
+      {checkout === "success" && sessionId && !subscription.isFreeLaunch && (
+        <CheckoutReturn sessionId={sessionId} />
+      )}
 
       {/* Free-tier meter: reinforces the daily allowance and offers the upgrade
           path. Hidden for premium, who have no daily cap. */}
@@ -302,6 +298,7 @@ export default async function DashboardPage({
           <ScanAllowance
             usage={scanUsage}
             needsPayment={subscription.status === "past_due"}
+            canUpgrade={!subscription.isFreeLaunch}
           />
         </div>
       )}

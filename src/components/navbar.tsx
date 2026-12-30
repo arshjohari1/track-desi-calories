@@ -76,7 +76,7 @@ export async function Navbar() {
           <MarketingMenu
             isSignedIn={Boolean(user)}
             isAdmin={isAdmin}
-            isChallengeEdition={env.CHALLENGE_EDITION === "true"}
+            isFreeLaunch={env.CHALLENGE_EDITION === "true"}
           />
         </div>
       </div>

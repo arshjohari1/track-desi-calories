@@ -14,10 +14,13 @@ const scanSlots = Array.from({ length: FREE_DAILY_SCANS }, (_, position) => ({
 export function ScanAllowance({
   usage,
   needsPayment = false,
+  canUpgrade = true,
 }: {
   usage: ScanUsage;
   /** A renewal failed: point to billing instead of upgrading. */
   needsPayment?: boolean;
+  /** False while billing is off: there is no plan to offer. */
+  canUpgrade?: boolean;
 }) {
   const left =
     usage.used === null ? null : Math.max(0, FREE_DAILY_SCANS - usage.used);
@@ -52,12 +55,14 @@ export function ScanAllowance({
               : "Please try again shortly. Manual entry is always available."}
           </p>
         </div>
-        <Link
-          href={needsPayment ? "/settings?tab=billing" : "/pricing"}
-          className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm font-semibold hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          {needsPayment ? "Update payment" : "See Premium"}
-        </Link>
+        {canUpgrade && (
+          <Link
+            href={needsPayment ? "/settings?tab=billing" : "/pricing"}
+            className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm font-semibold hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {needsPayment ? "Update payment" : "See Premium"}
+          </Link>
+        )}
       </div>
       {left !== null && (
         <div>

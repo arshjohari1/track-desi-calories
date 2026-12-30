@@ -11,7 +11,8 @@ import type { PlanId } from "./constants";
  * is a trustworthy source for gating.
  */
 export type Subscription = {
-  isChallengeEdition: boolean;
+  /** Billing is off: all features are open, but AI scans keep the daily cap. */
+  isFreeLaunch: boolean;
   /** Premium features: full history, Trends, CSV export, unlimited Kitchen. */
   isPremium: boolean;
   /** Unlimited AI scans. False during a payment grace period. */
@@ -30,7 +31,7 @@ export type Subscription = {
 };
 
 const FREE: Subscription = {
-  isChallengeEdition: false,
+  isFreeLaunch: false,
   isPremium: false,
   unlimitedScans: false,
   inGracePeriod: false,
@@ -54,12 +55,12 @@ export async function fetchSubscription(
 ): Promise<Subscription> {
   if (!userId) return FREE;
   // Access entitlement only: no Stripe subscription is created or modified.
+  // Scans stay capped because every one costs money, whoever makes it.
   if (env.CHALLENGE_EDITION === "true") {
     return {
       ...FREE,
       isPremium: true,
-      unlimitedScans: true,
-      isChallengeEdition: true,
+      isFreeLaunch: true,
     };
   }
 
@@ -84,7 +85,7 @@ export async function fetchSubscription(
   const isPremium = Boolean(data.is_premium) && (!pastDue || inGracePeriod);
 
   return {
-    isChallengeEdition: false,
+    isFreeLaunch: false,
     isPremium,
     unlimitedScans: isPremium && !pastDue,
     inGracePeriod,

@@ -14,7 +14,7 @@ import { DeleteAccount } from "./delete-account";
 import { ProfileForm, type ProfileValues } from "./profile-form";
 
 export type BillingInfo = {
-  isChallengeEdition: boolean;
+  isFreeLaunch: boolean;
   isPremium: boolean;
   inGracePeriod: boolean;
   graceUntil: string | null;
@@ -194,7 +194,7 @@ export function SettingsClient({
               )}
             >
               <span className="text-base">{tab.icon}</span>
-              {tab.key === "billing" && billing.isChallengeEdition
+              {tab.key === "billing" && billing.isFreeLaunch
                 ? "App access"
                 : tab.label}
             </button>
@@ -208,7 +208,7 @@ export function SettingsClient({
               fullName={fullName}
               email={email}
               hasSubscription={
-                !billing.isChallengeEdition &&
+                !billing.isFreeLaunch &&
                 (billing.isPremium ||
                   billing.status === "past_due" ||
                   billing.status === "unpaid")

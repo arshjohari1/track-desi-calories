@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { aiUnavailableResponse } from "~/lib/ai/availability";
-import { describeAiError } from "~/lib/ai/errors";
+import { aiCallWasCharged, describeAiError } from "~/lib/ai/errors";
 import { analyzeFoodImage } from "~/lib/ai/food";
 import { analyzeRequestSchema } from "~/lib/ai/scan-request";
 import {
@@ -58,7 +58,7 @@ export async function POST(req: Request) {
     await markAnalysisReady(eventId);
     return NextResponse.json({ analysis, scanId: eventId });
   } catch (err) {
-    await refundScan(eventId);
+    if (!aiCallWasCharged(err)) await refundScan(eventId);
     console.error("[scan/analyze]", err);
     const { status, message, reason } = describeAiError(err);
     console.error("[scan/analyze] reason:", reason);

@@ -109,6 +109,7 @@ export default async function ScanPage({
           <ScanAllowance
             usage={usage}
             needsPayment={subscription.status === "past_due"}
+            canUpgrade={!subscription.isFreeLaunch}
           />
         </div>
       )}
@@ -140,6 +141,7 @@ export default async function ScanPage({
       {active === "label" ? (
         <LabelFlow
           needsPayment={subscription.status === "past_due"}
+          canUpgrade={!subscription.isFreeLaunch}
           bounds={bounds}
           initialMealTime={initialMealTime}
         />
@@ -148,6 +150,7 @@ export default async function ScanPage({
       ) : (
         <ScanFlow
           needsPayment={subscription.status === "past_due"}
+          canUpgrade={!subscription.isFreeLaunch}
           bounds={bounds}
           initialMealTime={initialMealTime}
         />

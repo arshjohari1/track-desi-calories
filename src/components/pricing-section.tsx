@@ -1,5 +1,5 @@
-import { ChallengeAccess } from "~/components/challenge-access";
 import { CheckIcon } from "~/components/dashboard/icons";
+import { FreeAccess } from "~/components/free-access";
 import { Reveal } from "~/components/motion/reveal";
 import { SplitText } from "~/components/motion/split-text";
 import { SpotlightCard } from "~/components/motion/spotlight-card";
@@ -30,7 +30,7 @@ function Feature({ children }: { children: React.ReactNode }) {
 }
 
 export function PricingSection() {
-  if (env.CHALLENGE_EDITION === "true") return <ChallengeAccess />;
+  if (env.CHALLENGE_EDITION === "true") return <FreeAccess />;
   return (
     <section
       id="pricing"

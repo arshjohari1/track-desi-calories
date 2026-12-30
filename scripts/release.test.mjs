@@ -48,27 +48,28 @@ function loadSource(relativePath, overrides = {}, globals = {}) {
   return module.exports;
 }
 
-function subscription(challenge) {
+function subscription(freeLaunch) {
   return loadSource("src/lib/billing/subscription.ts", {
-    "~/env": { env: { CHALLENGE_EDITION: challenge ? "true" : "false" } },
+    "~/env": { env: { CHALLENGE_EDITION: freeLaunch ? "true" : "false" } },
   });
 }
 
-test("Challenge edition unlocks access without reading or changing billing records", async () => {
+test("free launch opens every feature but keeps the scan cap, without reading billing records", async () => {
   const state = await subscription(true).fetchSubscription(
     {
       from() {
-        throw new Error("Challenge access must not depend on billing tables");
+        throw new Error("Free launch access must not depend on billing tables");
       },
     },
-    "judge-user",
+    "free-launch-user",
   );
   assert.equal(state.isPremium, true);
-  assert.equal(state.isChallengeEdition, true);
+  assert.equal(state.isFreeLaunch, true);
+  assert.equal(state.unlimitedScans, false);
   assert.equal(state.stripeCustomerId, null);
 });
 
-test("missing user identity never receives Challenge entitlement", async () => {
+test("missing user identity never receives free launch access", async () => {
   const state = await subscription(true).fetchSubscription({}, "");
   assert.equal(state.isPremium, false);
 });
@@ -88,7 +89,7 @@ test("normal edition retains free access when billing lookup fails", async () =>
   };
   const state = await subscription(false).fetchSubscription(client, "user");
   assert.equal(state.isPremium, false);
-  assert.equal(state.isChallengeEdition, false);
+  assert.equal(state.isFreeLaunch, false);
 });
 
 test("normal edition preserves paid subscriptions", async () => {
@@ -106,18 +107,18 @@ test("normal edition preserves paid subscriptions", async () => {
   };
   const state = await subscription(false).fetchSubscription(client, "user");
   assert.equal(state.isPremium, true);
-  assert.equal(state.isChallengeEdition, false);
+  assert.equal(state.isFreeLaunch, false);
   assert.equal(state.plan, "annual");
 });
 
-function reserveScan(challenge, response) {
+function reserveScan(freeLaunch, response) {
   const module = loadSource("src/lib/billing/scan-metering.ts", {
-    "~/env": { env: { CHALLENGE_EDITION: challenge ? "true" : "false" } },
+    "~/env": { env: { CHALLENGE_EDITION: freeLaunch ? "true" : "false" } },
     "~/lib/supabase/admin": {
       createAdminClient: () => ({
         rpc(name, params) {
           assert.equal(name, "reserve_scan");
-          assert.equal(params.p_challenge, challenge);
+          assert.equal(params.p_challenge, false, "quota is never bypassed");
           assert.equal(params.p_free_limit, 2);
           assert.equal(params.p_fair_use_limit, 300);
           return { single: async () => ({ data: response, error: null }) };
@@ -128,12 +129,68 @@ function reserveScan(challenge, response) {
   return module.reserveScan("user", "meal", "America/Los_Angeles", "photo");
 }
 
-test("Challenge scan reservations pass the full-access flag to the database", async () => {
-  const result = await reserveScan(true, {
+test("free launch scan reservations enforce the daily limit", async () => {
+  const allowed = await reserveScan(true, {
     event_id: "scan",
     retry_after_seconds: 0,
   });
-  assert.equal(result.eventId, "scan");
+  assert.equal(allowed.eventId, "scan");
+  const blocked = await reserveScan(true, {
+    event_id: null,
+    retry_after_seconds: 0,
+  });
+  assert.equal(blocked.response.status, 402);
+  assert.equal((await blocked.response.json()).code, "scan_limit");
+});
+
+test("a failed scan is refunded only when the AI call was not charged", async () => {
+  const { NoObjectGeneratedError } = require("ai");
+  const unusableReply = new NoObjectGeneratedError({
+    message: "No object generated: could not parse the response.",
+    text: "{",
+    response: { id: "r", timestamp: new Date(), modelId: "m" },
+    usage: {},
+    finishReason: "length",
+  });
+  const rateLimited = Object.assign(new Error("busy"), { statusCode: 429 });
+  for (const [name, call] of [
+    ["analyze", "analyzeFoodImage"],
+    ["label", "readNutritionLabel"],
+  ]) {
+    for (const [error, refunds] of [
+      [unusableReply, 0],
+      [rateLimited, 1],
+    ]) {
+      const refunded = [];
+      const route = loadSource(`src/app/api/scan/${name}/route.ts`, {
+        "~/lib/ai/availability": { aiUnavailableResponse: () => null },
+        "~/lib/ai/food": {
+          [call]: async () => {
+            throw error;
+          },
+        },
+        "~/lib/billing/scan-metering": {
+          reserveScan: async () => ({ eventId: "scan" }),
+          refundScan: async (id) => refunded.push(id),
+          markAnalysisReady: async () => {},
+        },
+        "~/lib/supabase/server": {
+          createClient: async () => ({
+            auth: { getUser: async () => ({ data: { user: { id: "u" } } }) },
+          }),
+        },
+        "~/lib/timezone": { getUserTimeZone: async () => "UTC" },
+      });
+      const response = await route.POST(
+        new Request("https://example.com/api/scan", {
+          method: "POST",
+          body: JSON.stringify({ image: "data:image/jpeg;base64,AAAA" }),
+        }),
+      );
+      assert.ok(response.status >= 400);
+      assert.equal(refunded.length, refunds, `${name}: ${error.message}`);
+    }
+  }
 });
 
 test("scan reservations distinguish the free limit from a premium cooldown", async () => {
@@ -155,7 +212,7 @@ test("scan reservations distinguish the free limit from a premium cooldown", asy
   assert.doesNotMatch(cooldown.error, /threshold/);
 });
 
-test("Challenge checkout refuses payments before reaching Stripe", async () => {
+test("free launch checkout refuses payments before reaching Stripe", async () => {
   const route = loadSource("src/app/api/stripe/checkout/route.ts", {
     "~/env": { env: { CHALLENGE_EDITION: "true" } },
     "~/lib/billing/subscription": {},
@@ -170,7 +227,7 @@ test("Challenge checkout refuses payments before reaching Stripe", async () => {
     new Request("https://example.com/api/stripe/checkout", { method: "POST" }),
   );
   assert.equal(response.status, 403);
-  assert.equal((await response.json()).code, "challenge_edition");
+  assert.equal((await response.json()).code, "billing_off");
 });
 
 test("Stripe webhook retries failed writes and reconciles late events to current Stripe state", async () => {
@@ -701,7 +758,7 @@ test("checkout confirmation requires the signed-in owner's paid session and a re
     "~/lib/billing/subscription": {
       fetchSubscription: async () => ({
         isPremium: premium,
-        isChallengeEdition: false,
+        isFreeLaunch: false,
       }),
     },
     "~/lib/stripe": {

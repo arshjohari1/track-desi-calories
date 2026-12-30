@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { aiUnavailableResponse } from "~/lib/ai/availability";
-import { describeAiError } from "~/lib/ai/errors";
+import { aiCallWasCharged, describeAiError } from "~/lib/ai/errors";
 import { readNutritionLabel } from "~/lib/ai/food";
 import { labelRequestSchema } from "~/lib/ai/scan-request";
 import { refundScan, reserveScan } from "~/lib/billing/scan-metering";
@@ -53,7 +53,7 @@ export async function POST(req: Request) {
     const label = await readNutritionLabel(parsed.data.image);
     return NextResponse.json({ label });
   } catch (err) {
-    await refundScan(eventId);
+    if (!aiCallWasCharged(err)) await refundScan(eventId);
     console.error("[scan/label]", err);
     const { status, message, reason } = describeAiError(err);
     console.error("[scan/label] reason:", reason);

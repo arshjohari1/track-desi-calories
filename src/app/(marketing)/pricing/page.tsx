@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PlanPicker } from "~/components/billing/plan-picker";
-import { ChallengeAccess } from "~/components/challenge-access";
 import { CheckIcon } from "~/components/dashboard/icons";
+import { FreeAccess } from "~/components/free-access";
 import { env } from "~/env";
 import {
   FREE_DAILY_SCANS,
@@ -16,10 +16,10 @@ import { createClient } from "~/lib/supabase/server";
 import { cn } from "~/lib/utils";
 
 export const metadata: Metadata = {
-  title: env.CHALLENGE_EDITION === "true" ? "Challenge edition" : "Pricing",
+  title: env.CHALLENGE_EDITION === "true" ? "Free access" : "Pricing",
   description:
     env.CHALLENGE_EDITION === "true"
-      ? "Explore every feature free during Congressional App Challenge judging. No payment required."
+      ? `Track desi meals for free, with ${FREE_DAILY_SCANS} AI scans a day and every other feature included. No payment required.`
       : "Start free with 2 AI scans a day. Go Premium for unlimited scans, full history, trends and export — $10/mo or $70/yr.",
 };
 
@@ -71,8 +71,8 @@ export default async function PricingPage({
   if (env.CHALLENGE_EDITION === "true") {
     return (
       <main>
-        <h1 className="sr-only">Challenge edition access</h1>
-        <ChallengeAccess />
+        <h1 className="sr-only">Free access</h1>
+        <FreeAccess />
       </main>
     );
   }
