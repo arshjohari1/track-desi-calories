@@ -1461,3 +1461,95 @@ test("Kitchen re-logs scale the stored dish by the chosen portion", async () => 
   // No day picked: the column default (now) applies.
   assert.equal(inserted.eaten_at, undefined);
 });
+
+test("landing visits count only on the live site and send nothing private", () => {
+  const visits = loadSource("src/lib/visits.ts", {}, { URLSearchParams });
+  for (const host of ["www.trackdesicalories.com", "trackdesicalories.com"]) {
+    assert.equal(visits.countsVisits(host), true);
+  }
+  for (const host of [
+    "localhost",
+    "track-desi-calories-git-x.vercel.app",
+    "trackdesicalories.com.evil.test",
+  ]) {
+    assert.equal(visits.countsVisits(host), false);
+  }
+
+  const sent = (visit) =>
+    Object.fromEntries(
+      new URL(
+        visits.visitUrl({
+          referrer: "",
+          search: "",
+          screenWidth: 390,
+          automated: false,
+          ...visit,
+        }),
+      ).searchParams,
+    );
+  const base = {
+    p: "/trackdesicalories.com",
+    t: "TrackDesiCalories landing page",
+    s: "390",
+    b: "0",
+  };
+  assert.deepEqual(sent({}), base);
+  assert.deepEqual(
+    sent({
+      referrer: "https://example.com/post?user=sam",
+      search: "?account=deleted&email=sam@example.com&ref=reddit",
+    }),
+    { ...base, r: "https://example.com/post", q: "?ref=reddit" },
+  );
+  assert.deepEqual(
+    sent({ referrer: "https://www.trackdesicalories.com/login" }),
+    base,
+  );
+  assert.equal(sent({ automated: true }).b, "153");
+});
+
+test("a dropped visit is retried until it gets through, then stops", async () => {
+  const attempt = async (failures) => {
+    let calls = 0;
+    const waits = [];
+    const visits = loadSource(
+      "src/lib/visits.ts",
+      {},
+      {
+        URLSearchParams,
+        fetch: async () => {
+          calls++;
+          if (calls <= failures) throw new TypeError("Failed to fetch");
+        },
+      },
+    );
+    const ok = await visits.sendVisit("https://count.test/", async (ms) => {
+      waits.push(ms);
+    });
+    return { ok, calls, waits: waits.length };
+  };
+  assert.deepEqual(await attempt(0), { ok: true, calls: 1, waits: 0 });
+  assert.deepEqual(await attempt(2), { ok: true, calls: 3, waits: 2 });
+  assert.deepEqual(await attempt(99), { ok: false, calls: 7, waits: 6 });
+});
+
+test("the owner's browser can opt out of visit counts and back in", () => {
+  const saved = new Map();
+  const visits = loadSource(
+    "src/lib/visits.ts",
+    {},
+    {
+      alert() {},
+      localStorage: {
+        getItem: (key) => saved.get(key) ?? null,
+        setItem: (key, value) => saved.set(key, value),
+        removeItem: (key) => saved.delete(key),
+      },
+    },
+  );
+  assert.equal(visits.ownerOptedOut(""), false);
+  assert.equal(visits.ownerOptedOut("#toggle-goatcounter"), true);
+  assert.equal(visits.ownerOptedOut(""), true);
+  assert.equal(visits.ownerOptedOut("#toggle-goatcounter"), false);
+  assert.equal(visits.ownerOptedOut(""), false);
+});

@@ -14,6 +14,8 @@ export const CONTACT_EMAIL = "arshjohari1@gmail.com";
 export const LEGAL = {
   /** e.g. "November 24, 2026" — the day these terms take effect. */
   effectiveDate: "November 24, 2026" as string | null,
+  /** The Privacy Policy's own date; it changes without the Terms changing. */
+  privacyEffectiveDate: "December 29, 2026" as string | null,
   /** US state whose law governs the Terms, e.g. "California". */
   governingState: "California" as string | null,
 };

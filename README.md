@@ -19,6 +19,7 @@ Next.js 16 App Router, React 19, TypeScript, Tailwind CSS 4, Supabase Auth/Postg
 - `src/lib/ai/`: prompts, output schemas, and scan request validation
 - `src/lib/billing/`: access entitlement and scan metering
 - `src/lib/supabase/`: browser, server, and privileged server clients
+- `src/lib/visits.ts`: cookie-free landing-page visit counts (GoatCounter; live site only)
 - `supabase/migrations/`: schema, grants, and row-level security
 - `public/screens/`: app screenshots for the landing page
 

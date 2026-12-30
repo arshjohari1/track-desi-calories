@@ -5,10 +5,12 @@ import { CONTACT_EMAIL, LEGAL, LEGAL_IS_DRAFT } from "~/lib/site";
 export function LegalPage({
   title,
   summary,
+  effectiveDate = LEGAL.effectiveDate,
   children,
 }: {
   title: string;
   summary: string;
+  effectiveDate?: string | null;
   children: React.ReactNode;
 }) {
   return (
@@ -26,8 +28,8 @@ export function LegalPage({
         {title}
       </h1>
       <p className="mt-3 text-sm text-muted-foreground">
-        {LEGAL.effectiveDate
-          ? `Effective ${LEGAL.effectiveDate}`
+        {effectiveDate
+          ? `Effective ${effectiveDate}`
           : "Effective date to be announced"}
       </p>
       <p className="mt-6 text-base leading-relaxed text-pretty text-muted-foreground">

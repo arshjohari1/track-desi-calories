@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { ContactLine, LegalPage } from "~/components/legal-page";
-import { SITE_NAME } from "~/lib/site";
+import { LEGAL, SITE_NAME } from "~/lib/site";
 
 export const metadata: Metadata = {
   title: "Privacy Policy",
@@ -11,7 +11,8 @@ export default function PrivacyPage() {
   return (
     <LegalPage
       title="Privacy Policy"
-      summary={`${SITE_NAME} collects only what it needs to track your meals and run your account. We don't sell your data, show ads, or use advertising or analytics trackers.`}
+      effectiveDate={LEGAL.privacyEffectiveDate}
+      summary={`${SITE_NAME} collects only what it needs to track your meals and run your account. We don't sell your data, show ads, or use advertising trackers. We count visits to our home page without cookies and without knowing who you are.`}
     >
       <section>
         <h2>What we collect</h2>
@@ -38,6 +39,12 @@ export default function PrivacyPage() {
             <strong>Billing:</strong> your Stripe customer ID, plan, and
             subscription status. Card and payment details go directly to Stripe
             and Link; we never see your full card number.
+          </li>
+          <li>
+            <strong>Home page visits:</strong> how many times our home page is
+            opened, with the site or link that brought you, your browser,
+            operating system, language, screen width, and approximate location.
+            These are kept as totals, not linked to you or your account.
           </li>
           <li>
             <strong>Cookies:</strong> sign-in cookies that keep you logged in,
@@ -80,6 +87,11 @@ export default function PrivacyPage() {
           <li>
             <strong>Stripe and Link</strong> — payments, invoices, and
             subscription management for Premium.
+          </li>
+          <li>
+            <strong>GoatCounter</strong> — counts home page visits. To avoid
+            counting you twice, it keeps your IP address and browser details in
+            memory for up to 8 hours and never stores the IP address.
           </li>
         </ul>
         <p>

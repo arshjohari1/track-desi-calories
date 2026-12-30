@@ -5,6 +5,7 @@ import { GheeCompare } from "~/components/landing/ghee-compare";
 import { Hero } from "~/components/landing/hero";
 import { IntroCurtain } from "~/components/landing/intro-curtain";
 import { ProductReveal } from "~/components/landing/product-reveal";
+import { VisitCounter } from "~/components/landing/visit-counter";
 import { Magnet } from "~/components/motion/magnet";
 import { SplitText } from "~/components/motion/split-text";
 import { PricingSection } from "~/components/pricing-section";
@@ -19,6 +20,7 @@ export default async function Home({
   const accountDeleted = (await searchParams).account === "deleted";
   return (
     <div className="relative min-h-screen overflow-x-clip">
+      <VisitCounter />
       <IntroCurtain />
       {accountDeleted && (
         <p
